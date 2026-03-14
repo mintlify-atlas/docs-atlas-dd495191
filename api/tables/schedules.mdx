@@ -1,0 +1,239 @@
+---
+title: "Schedules Table"
+description: "Training schedules by venue and category"
+---
+
+## Overview
+
+The `schedules` table defines training schedules for each combination of category and venue. Each schedule specifies the day of the week, start time, end time, and whether attendance is optional.
+
+## Schema Definition
+
+<ResponseField name="id" type="uuid" required>
+  Primary key, automatically generated using `gen_random_uuid()`
+</ResponseField>
+
+<ResponseField name="category_id" type="uuid" required>
+  Foreign key reference to `categories.id`, cascade delete
+</ResponseField>
+
+<ResponseField name="venue_id" type="uuid" required>
+  Foreign key reference to `venues.id`, cascade delete
+</ResponseField>
+
+<ResponseField name="weekday" type="smallint" required>
+  Day of the week (1=Monday, 2=Tuesday, ..., 7=Sunday)
+</ResponseField>
+
+<ResponseField name="start_time" type="time" required>
+  Start time of the training session
+</ResponseField>
+
+<ResponseField name="end_time" type="time" required>
+  End time of the training session
+</ResponseField>
+
+<ResponseField name="is_optional" type="boolean" required>
+  Whether attendance is optional, defaults to `false`
+</ResponseField>
+
+<ResponseField name="note" type="text">
+  Optional notes about the schedule
+</ResponseField>
+
+<ResponseField name="created_at" type="timestamptz" required>
+  Timestamp when the schedule was created, defaults to `now()`
+</ResponseField>
+
+<ResponseField name="updated_at" type="timestamptz" required>
+  Timestamp when the schedule was last updated, automatically maintained by trigger
+</ResponseField>
+
+## Foreign Key Relationships
+
+```sql
+category_id uuid not null references public.categories(id) on delete cascade
+venue_id uuid not null references public.venues(id) on delete cascade
+```
+
+Both foreign keys use `on delete cascade`, meaning that deleting a category or venue will automatically delete all associated schedules.
+
+## Constraints
+
+### Weekday Validation
+```sql
+constraint schedules_weekday_valid check (weekday between 1 and 7)
+```
+
+Ensures weekday values are between 1 (Monday) and 7 (Sunday).
+
+### Time Validation
+```sql
+constraint schedules_time_valid check (start_time < end_time)
+```
+
+Ensures that start time is before end time.
+
+### Unique Schedule
+```sql
+constraint schedules_unique unique (
+  category_id, venue_id, weekday, start_time, end_time
+)
+```
+
+Prevents duplicate schedules for the same category, venue, day, and time slot.
+
+## Indexes
+
+```sql
+create index schedules_by_category on public.schedules(category_id);
+create index schedules_by_venue on public.schedules(venue_id);
+```
+
+Optimizes queries filtering by category or venue.
+
+## Triggers
+
+The `schedules_set_updated_at` trigger automatically updates the `updated_at` column:
+
+```sql
+create trigger schedules_set_updated_at
+before update on public.schedules
+for each row execute function public.set_updated_at();
+```
+
+## TypeScript Interface
+
+```typescript
+interface Schedule {
+  id: string;
+  category_id: string;
+  venue_id: string;
+  weekday: number; // 1-7
+  start_time: string; // HH:MM:SS format
+  end_time: string; // HH:MM:SS format
+  is_optional: boolean;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ScheduleWithRelations extends Schedule {
+  category: {
+    id: string;
+    name: string;
+  };
+  venue: {
+    id: string;
+    name: string;
+    place: string;
+  };
+}
+```
+
+## Usage Examples
+
+### Fetch All Schedules with Relations
+
+```typescript
+const { data: schedules, error } = await supabase
+  .from('schedules')
+  .select(`
+    *,
+    category:categories(id, name),
+    venue:venues(id, name, place)
+  `)
+  .order('weekday')
+  .order('start_time');
+```
+
+### Get Schedules for a Specific Venue
+
+```typescript
+const { data: schedules, error } = await supabase
+  .from('schedules')
+  .select(`
+    *,
+    category:categories(name)
+  `)
+  .eq('venue_id', venueId)
+  .order('weekday')
+  .order('start_time');
+```
+
+### Get Schedules for a Specific Category
+
+```typescript
+const { data: schedules, error } = await supabase
+  .from('schedules')
+  .select(`
+    *,
+    venue:venues(name, place)
+  `)
+  .eq('category_id', categoryId)
+  .order('weekday');
+```
+
+### Create a New Schedule
+
+```typescript
+const { data, error } = await supabase
+  .from('schedules')
+  .insert({
+    category_id: 'uuid-of-category',
+    venue_id: 'uuid-of-venue',
+    weekday: 1, // Monday
+    start_time: '16:00',
+    end_time: '18:00',
+    is_optional: false,
+    note: 'Mandatory training'
+  })
+  .select()
+  .single();
+```
+
+<Note>
+  Use weekday values from 1-7 where 1=Monday and 7=Sunday. Time format should be HH:MM or HH:MM:SS.
+</Note>
+
+### Update a Schedule
+
+```typescript
+const { data, error } = await supabase
+  .from('schedules')
+  .update({
+    start_time: '17:00',
+    end_time: '19:00',
+    is_optional: true
+  })
+  .eq('id', scheduleId)
+  .select()
+  .single();
+```
+
+### Delete a Schedule
+
+```typescript
+const { error } = await supabase
+  .from('schedules')
+  .delete()
+  .eq('id', scheduleId);
+```
+
+### Get Schedules for a Specific Day
+
+```typescript
+const { data: mondaySchedules, error } = await supabase
+  .from('schedules')
+  .select(`
+    *,
+    category:categories(name),
+    venue:venues(name)
+  `)
+  .eq('weekday', 1) // Monday
+  .order('start_time');
+```
+
+<Warning>
+  The unique constraint prevents creating duplicate schedules. If you attempt to insert a schedule with the same category, venue, weekday, start time, and end time as an existing record, the operation will fail.
+</Warning>

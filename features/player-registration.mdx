@@ -1,0 +1,367 @@
+---
+title: Player Registration
+description: Client-side registration form with automatic category detection, venue selection, and API integration
+icon: user-plus
+---
+
+## Overview
+
+The Player Registration Form (`components/player-registration-form.tsx`) is a client-side component that allows prospective players to register for Toluca Altas Montañas. It automatically assigns players to age-appropriate categories based on their birth date.
+
+## Form Architecture
+
+<CardGroup cols={2}>
+  <Card title="Component Type" icon="react">
+    Client Component (`"use client"`)
+  </Card>
+  
+  <Card title="Data Source" icon="database">
+    Supabase (venues & categories)
+  </Card>
+</CardGroup>
+
+## Form Fields
+
+The registration form collects the following information:
+
+<Tabs>
+  <Tab title="Required Fields">
+    ### Full Name
+    - Input type: `text`
+    - Validation: Must not be empty after trimming
+    - Placeholder: "Ej. Juan Pérez García"
+    
+    ### Birth Date
+    - Input type: `date`
+    - Used to automatically determine category
+    - Extracts birth year for category matching
+    
+    ### Phone (WhatsApp)
+    - Input type: `text`
+    - Validation: Must be exactly 10 digits
+    - Auto-normalizes: removes non-digits, handles 52 prefix
+    - Placeholder: "Ej. 2721234567"
+    
+    ### Venue
+    - Input type: `select`
+    - Options loaded from Supabase `venues` table
+    - Displays: `{name} — {place}`
+  </Tab>
+  
+  <Tab title="Auto-Detected">
+    ### Category
+    - **Automatically detected** based on birth year
+    - Display-only (not editable)
+    - Shows category name and year range
+    - Falls back to "No encontrada" if no match
+    
+    ### Category Detection Logic
+    
+    ```typescript
+    function findCategory(birthYear: number, cats: Category[]) {
+      return cats.find((c) => {
+        const min = Math.min(c.year_from, c.year_to);
+        const max = Math.max(c.year_from, c.year_to);
+        return birthYear >= min && birthYear <= max;
+      });
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Component State
+
+```tsx
+const [venues, setVenues] = useState<Venue[]>([]);
+const [cats, setCats] = useState<Category[]>([]);
+const [loading, setLoading] = useState(true);
+
+const [fullName, setFullName] = useState("");
+const [birthDate, setBirthDate] = useState("");
+const [phone, setPhone] = useState("");
+const [venueId, setVenueId] = useState("");
+
+const [submitting, setSubmitting] = useState(false);
+const [error, setError] = useState<string | null>(null);
+const [ok, setOk] = useState(false);
+```
+
+## Data Loading
+
+On mount, the component fetches venues and categories from Supabase:
+
+```tsx
+React.useEffect(() => {
+  const run = async () => {
+    setLoading(true);
+    setError(null);
+
+    const supabase = createClient();
+
+    const [vRes, cRes] = await Promise.all([
+      supabase
+        .from("venues")
+        .select("id, name, place")
+        .order("name", { ascending: true }),
+      supabase
+        .from("categories")
+        .select("id, name, year_from, year_to, sort_order")
+        .order("sort_order", { ascending: true }),
+    ]);
+
+    if (vRes.error || cRes.error) {
+      setError(
+        vRes.error?.message ||
+          cRes.error?.message ||
+          "Error cargando sedes/categorías"
+      );
+    } else {
+      setVenues((vRes.data ?? []) as Venue[]);
+      setCats((cRes.data ?? []) as Category[]);
+    }
+
+    setLoading(false);
+  };
+
+  run();
+}, []);
+```
+
+## Phone Normalization
+
+The phone input accepts various formats and normalizes them to 10 digits:
+
+<Accordion title="Phone Normalization Logic">
+  ```typescript
+  function normalizePhone(raw: string) {
+    const digits = raw.replace(/\D/g, "");
+    // Remove Mexico country code if present
+    if (digits.length === 12 && digits.startsWith("52")) {
+      return digits.slice(2);
+    }
+    return digits;
+  }
+  ```
+  
+  **Examples:**
+  - `"272 123 4567"` → `"2721234567"`
+  - `"52-272-123-4567"` → `"2721234567"`
+  - `"(272) 123-4567"` → `"2721234567"`
+</Accordion>
+
+## Form Validation
+
+Validation happens on submit:
+
+```typescript
+const submit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setOk(false);
+  setError(null);
+
+  const cleanName = fullName.trim();
+  const cleanPhone = normalizePhone(phone);
+
+  if (!cleanName) return setError("Escribe el nombre completo.");
+  if (!birthDate) return setError("Selecciona la fecha de nacimiento.");
+  if (!venueId) return setError("Selecciona una sede.");
+  if (!category) return setError("No se encontró categoría para esa fecha.");
+  if (cleanPhone.length !== 10)
+    return setError("El teléfono debe tener 10 dígitos.");
+
+  // Submit...
+};
+```
+
+<Note>
+  **Validation Messages**: All error messages are displayed in Spanish for the target audience.
+</Note>
+
+## API Integration
+
+The form submits to `/api/player-registrations` using POST:
+
+```typescript
+const res = await fetch("/api/player-registrations", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    full_name: cleanName,
+    birth_date: birthDate,
+    phone: cleanPhone,
+    venue_id: venueId,
+    category_id: category.id,
+  }),
+});
+
+const text = await res.text();
+let json: { error?: string } | null = null;
+try {
+  json = JSON.parse(text);
+} catch {
+  // Handle HTML error responses
+}
+
+if (!res.ok) {
+  throw new Error(json?.error ?? text.slice(0, 200));
+}
+
+setOk(true);
+// Clear form
+setFullName("");
+setBirthDate("");
+setPhone("");
+setVenueId("");
+```
+
+<Warning>
+  The API route implementation should validate all inputs server-side and handle the `birth_year` column correctly (it's a generated column and should not be inserted manually).
+</Warning>
+
+## UI Components
+
+### Layout
+
+The form uses a responsive 2-column layout:
+
+<Tabs>
+  <Tab title="Desktop">
+    - **Left column (lg:col-span-3)**: Registration form
+    - **Right column (lg:col-span-2)**: "What's next?" information panel
+  </Tab>
+  
+  <Tab title="Mobile">
+    - Single column stacked layout
+    - Form fields stack vertically
+    - Information panel appears below form
+  </Tab>
+</Tabs>
+
+### Category Detection Display
+
+```tsx
+<div className="rounded-2xl border border-white/10 bg-black/25 p-4">
+  <p className="text-xs font-extrabold tracking-widest text-white/70">
+    CATEGORÍA DETECTADA
+  </p>
+  <p className="mt-2 text-lg font-extrabold text-white">
+    {birthYear
+      ? category
+        ? category.name
+        : "No encontrada"
+      : "Selecciona tu fecha"}
+  </p>
+  <p className="mt-1 text-sm text-white/70">
+    {birthYear ? `Año: ${birthYear}` : "—"}
+  </p>
+</div>
+```
+
+### Success State
+
+<Accordion title="Success Message">
+  When the registration is successful:
+  
+  ```tsx
+  {ok ? (
+    <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2 text-sm font-semibold text-white">
+      ✅ Registro enviado. En breve nos comunicamos por WhatsApp.
+    </div>
+  ) : null}
+  ```
+  
+  The form fields are automatically cleared and ready for a new registration.
+</Accordion>
+
+## Styling
+
+### Input Styles
+
+```typescript
+const inputBase =
+  "h-11 rounded-xl bg-white/95 border border-white/15 px-3 text-[14px] " +
+  "text-zinc-900 caret-zinc-900 placeholder:text-zinc-400 " +
+  "focus-visible:ring-2 focus-visible:ring-[#D50032]/30 focus-visible:border-[#D50032]";
+```
+
+### Submit Button
+
+```tsx
+<Button
+  type="submit"
+  disabled={submitting || loading}
+  className={cn(
+    "w-full h-11 rounded-xl font-extrabold shadow-[0_14px_30px_rgba(213,0,50,.18)]",
+    "bg-[#D50032] hover:bg-[#B8002A] text-white",
+    (submitting || loading) && "opacity-80"
+  )}
+>
+  {submitting ? "Enviando..." : "Registrar jugador"}
+</Button>
+```
+
+## Information Panel
+
+The right sidebar explains the next steps:
+
+<CardGroup cols={1}>
+  <Card title="Step 1" icon="1">
+    Te ubicamos en tu categoría automáticamente
+  </Card>
+  
+  <Card title="Step 2" icon="2">
+    Confirmamos por WhatsApp sede y horarios
+  </Card>
+  
+  <Card title="Step 3" icon="3">
+    Te damos indicaciones para tu primer entrenamiento
+  </Card>
+</CardGroup>
+
+## Type Definitions
+
+```typescript
+type Venue = { 
+  id: string; 
+  name: string; 
+  place: string | null 
+};
+
+type Category = {
+  id: string;
+  name: string;
+  year_from: number;
+  year_to: number;
+  sort_order: number | null;
+};
+```
+
+## Categories
+
+The system supports the following age categories:
+
+| Category | Year Range | Description |
+|----------|------------|-------------|
+| Dientes de Leche | 2020-2021 | Youngest players |
+| Chupón | 2018-2019 | |
+| Biberón | 2016-2017 | |
+| Pony | 2014-2015 | |
+| Infantil | 2012-2013 | |
+| Intermedia | 2010-2011 | |
+| Juvenil | 2008-2009 | Oldest players |
+
+## Related Pages
+
+<CardGroup cols={3}>
+  <Card title="Landing Page" icon="home" href="/features/landing-page">
+    Public landing page structure
+  </Card>
+  
+  <Card title="Admin Dashboard" icon="layout-dashboard" href="/features/admin-dashboard">
+    View submitted registrations
+  </Card>
+  
+  <Card title="Category Management" icon="tags" href="/features/category-management">
+    Configure age categories
+  </Card>
+</CardGroup>

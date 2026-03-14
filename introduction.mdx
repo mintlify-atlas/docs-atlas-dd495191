@@ -1,0 +1,98 @@
+---
+title: Introduction
+description: Welcome to Toluca Altas Montañas - A complete sports club management platform
+---
+
+<img
+  className="block"
+  src="https://media.brand.dev/9590ac64-0e5c-4fb0-8405-d5bb44d7df44.png"
+  alt="Toluca Altas Montañas"
+  style={{ maxWidth: '200px', margin: '0 auto 2rem' }}
+/>
+
+## Overview
+
+Toluca Altas Montañas is a comprehensive sports club management platform built for managing player registrations, venues, schedules, and categories. The platform combines a public-facing landing page for player registration with a powerful administrative dashboard for club management.
+
+<CardGroup cols={2}>
+  <Card title="Public Landing Page" icon="futbol" href="/features/landing-page">
+    Beautiful registration interface for interested players
+  </Card>
+  <Card title="Admin Dashboard" icon="chart-line" href="/features/admin-dashboard">
+    Complete management panel with real-time KPIs
+  </Card>
+  <Card title="Database Schema" icon="database" href="/database/schema">
+    PostgreSQL with Supabase for reliable data management
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/player-registrations">
+    RESTful endpoints for player registrations
+  </Card>
+</CardGroup>
+
+## Key Features
+
+<AccordionGroup>
+  <Accordion title="Player Registration Management">
+    Capture and manage player registrations with comprehensive filtering, search, and CSV export capabilities. Track registrations by venue, category, and date with real-time KPI dashboards.
+  </Accordion>
+
+  <Accordion title="Venue Management">
+    Full CRUD operations for managing sports venues including location details and capacity information. Associate venues with specific schedules and categories.
+  </Accordion>
+
+  <Accordion title="Schedule Management">
+    Create and manage training schedules by venue and category. Define weekday sessions with start/end times and optional practice days.
+  </Accordion>
+
+  <Accordion title="Category Management">
+    Organize players into age-based categories with year ranges. Support for multiple divisions from "Dientes de Leche" to "Juvenil".
+  </Accordion>
+
+  <Accordion title="Authentication & Security">
+    Secure admin access powered by Supabase Auth with Row Level Security (RLS) policies for data protection.
+  </Accordion>
+</AccordionGroup>
+
+## Technology Stack
+
+The platform is built with modern, production-ready technologies:
+
+- **Frontend**: Next.js 15 with App Router and React 19
+- **Backend**: Supabase (PostgreSQL + Auth)
+- **Styling**: Tailwind CSS with custom design system
+- **UI Components**: Radix UI primitives
+- **Type Safety**: TypeScript throughout
+- **Icons**: Lucide React
+
+## Getting Started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get up and running in 5 minutes
+  </Card>
+  <Card title="Setup Guide" icon="gear" href="/setup">
+    Complete installation and configuration
+  </Card>
+  <Card title="Environment Variables" icon="key" href="/deployment/environment-variables">
+    Configure your environment
+  </Card>
+  <Card title="Supabase Setup" icon="database" href="/deployment/supabase-setup">
+    Set up your database
+  </Card>
+</CardGroup>
+
+## Use Cases
+
+This platform is ideal for:
+
+- Sports clubs and academies managing player registrations
+- Youth sports organizations with multiple age divisions
+- Training facilities with multiple locations
+- Coaches tracking player information and schedules
+- Administrators managing club operations
+
+## Next Steps
+
+Ready to get started? Follow our [Quickstart Guide](/quickstart) to set up your development environment and deploy your first instance.
+
+For detailed feature documentation, explore the [Core Features](/features/landing-page) section. If you need database configuration help, check out the [Database Schema](/database/schema) documentation.

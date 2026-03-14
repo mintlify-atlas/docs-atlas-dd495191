@@ -1,0 +1,536 @@
+---
+title: Admin Dashboard
+description: Protected admin panel for managing player registrations, venues, schedules, and categories
+icon: layout-dashboard
+---
+
+## Overview
+
+The Admin Dashboard (`components/admin/dashboard.tsx`) is a comprehensive management interface for Toluca Altas Montañas administrators. It provides tools to view registrations, manage venues, configure schedules, and administer categories.
+
+<Note>
+  **Authentication Required**: The dashboard is protected by Supabase authentication. See [Authentication](#authentication) below.
+</Note>
+
+## Dashboard Architecture
+
+<CardGroup cols={2}>
+  <Card title="Component" icon="react">
+    Client Component with tabbed navigation
+  </Card>
+  
+  <Card title="Protection" icon="shield">
+    Server-side auth check in `app/protected/page.tsx`
+  </Card>
+</CardGroup>
+
+## Authentication
+
+The dashboard is protected at the route level:
+
+```tsx app/protected/page.tsx
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import Dashboard from "@/components/admin/dashboard";
+
+async function ProtectedGate() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getClaims();
+
+  if (error || !data?.claims) {
+    redirect("/auth/login");
+  }
+
+  return <Dashboard />;
+}
+
+export default function ProtectedPage() {
+  return (
+    <Suspense fallback={<div>Cargando panel…</div>}>
+      <ProtectedGate />
+    </Suspense>
+  );
+}
+```
+
+<Warning>
+  Unauthenticated users are automatically redirected to `/auth/login`.
+</Warning>
+
+## Dashboard Views
+
+The dashboard has four main views, accessible via sidebar navigation:
+
+<Tabs>
+  <Tab title="Registros">
+    ### Player Registrations
+    
+    The default view displays all player registrations with:
+    
+    - **Search**: Filter by name, phone, venue, or category
+    - **Filters**: Dropdown filters for venue and category
+    - **KPI Cards**: Total registrations, last 30 days, venues, categories
+    - **Data Table**: Responsive table with player information
+    - **Actions**: Copy phone number, view details
+    - **Export**: Download filtered data as CSV
+  </Tab>
+  
+  <Tab title="Horarios">
+    ### Schedule Management
+    
+    Manage training schedules by venue and category:
+    
+    - Add new training days
+    - Edit existing schedules
+    - Delete schedules
+    - Optional practice days
+    - Custom notes
+    
+    See [Schedule Management](/features/schedule-management) for details.
+  </Tab>
+  
+  <Tab title="Sedes">
+    ### Venue Management
+    
+    CRUD operations for training venues:
+    
+    - Create new venues
+    - Edit venue name and location
+    - Delete venues (cascade deletes schedules)
+    
+    See [Venue Management](/features/venue-management) for details.
+  </Tab>
+  
+  <Tab title="Categorías">
+    ### Category Management
+    
+    Manage age-based categories:
+    
+    - View all categories
+    - Edit year ranges
+    - Configure sort order
+    
+    See [Category Management](/features/category-management) for details.
+  </Tab>
+</Tabs>
+
+## Layout Structure
+
+### Desktop Layout
+
+```tsx
+<div className="flex">
+  {/* Sidebar - Fixed width 320px */}
+  <aside className="w-[320px] p-6">
+    <Brand />
+    <Nav />
+    <UserInfo />
+    <LogoutButton />
+  </aside>
+  
+  {/* Main Content - Flexible */}
+  <main className="flex-1">
+    <Topbar />
+    {/* Active View */}
+  </main>
+</div>
+```
+
+### Mobile Layout
+
+<Accordion title="Mobile Drawer Navigation">
+  On mobile devices, the sidebar becomes a drawer that can be toggled:
+  
+  ```tsx
+  {mobileOpen && (
+    <div className="lg:hidden fixed inset-0 z-50">
+      <div className="absolute inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
+      <aside className="absolute left-0 top-0 h-full w-[320px] p-4">
+        {/* Sidebar content */}
+      </aside>
+    </div>
+  )}
+  ```
+</Accordion>
+
+## KPI Cards
+
+The dashboard displays four key performance indicators:
+
+<CardGroup cols={2}>
+  <Card title="Total Registrations" icon="users">
+    Total count of all player registrations
+  </Card>
+  
+  <Card title="Last 30 Days" icon="calendar">
+    Registrations from the past 30 days
+  </Card>
+  
+  <Card title="Venues" icon="map-pin">
+    Number of active training venues
+  </Card>
+  
+  <Card title="Categories" icon="tags">
+    Number of age categories
+  </Card>
+</CardGroup>
+
+### KPI Implementation
+
+```tsx
+function Kpi({
+  icon,
+  title,
+  value,
+  hint,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  value: number;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-md shadow-[0_18px_50px_rgba(0,0,0,.25)] p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-xl bg-black/40 border border-white/10 grid place-items-center">
+            {icon}
+          </div>
+          <div>
+            <div className="text-xs font-extrabold tracking-[0.18em] uppercase text-white/60">
+              {title}
+            </div>
+            <div className="mt-1 text-3xl font-extrabold text-white">
+              {value}
+            </div>
+          </div>
+        </div>
+        <span className="text-xs px-3 py-1 rounded-full font-bold bg-black/35 border border-white/10 text-white/60">
+          {hint}
+        </span>
+      </div>
+      <div className="mt-4 h-1.5 w-full rounded-full overflow-hidden bg-white/10">
+        <div className="h-full w-2/3 bg-[#D50032]" />
+      </div>
+    </div>
+  );
+}
+```
+
+## Search and Filtering
+
+The registrations view includes comprehensive filtering:
+
+### Search Input
+
+```tsx
+<div className="flex-1 relative">
+  <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40" />
+  <input
+    value={q}
+    onChange={(e) => setQ(e.target.value)}
+    placeholder="Buscar por nombre, teléfono, sede o categoría…"
+    className={cn(input, "pl-11")}
+  />
+</div>
+```
+
+### Filter Dropdowns
+
+```tsx
+<select
+  value={sedeSel}
+  onChange={(e) => setSedeSel(e.target.value)}
+  className={cn(select, "md:w-64")}
+>
+  {data.sedes.map((s) => (
+    <option key={s} value={s} className="bg-zinc-950">
+      {s}
+    </option>
+  ))}
+</select>
+```
+
+### Filter Logic
+
+```typescript
+const data = useMemo(() => {
+  let filtrados = rows;
+
+  if (sedeSel !== "Todas") {
+    filtrados = filtrados.filter(
+      (r) => normalize(r.venue?.name, "Sin sede") === sedeSel
+    );
+  }
+
+  if (catSel !== "Todas") {
+    filtrados = filtrados.filter(
+      (r) => normalize(r.category?.name, "Sin categoría") === catSel
+    );
+  }
+
+  if (q.trim()) {
+    const needle = q.trim().toLowerCase();
+    filtrados = filtrados.filter((r) => {
+      const nombre = String(r.full_name ?? "").toLowerCase();
+      const tel = String(r.phone ?? "").toLowerCase();
+      const sede = String(r.venue?.name ?? "").toLowerCase();
+      const cat = String(r.category?.name ?? "").toLowerCase();
+      return (
+        nombre.includes(needle) ||
+        tel.includes(needle) ||
+        sede.includes(needle) ||
+        cat.includes(needle)
+      );
+    });
+  }
+
+  return { filtrados, /* other data */ };
+}, [rows, q, sedeSel, catSel]);
+```
+
+## Data Table
+
+The registrations table is responsive and displays:
+
+<Tabs>
+  <Tab title="Columns">
+    | Column | Content | Width |
+    |--------|---------|-------|
+    | Jugador | Avatar, name, registration date | 4/12 |
+    | Edad | Calculated age from birth date | 2/12 |
+    | Teléfono | Phone number with icon | 2/12 |
+    | Categoría | Category badge | 2/12 |
+    | Sede | Venue badge | 1/12 |
+    | Acciones | Copy phone, view details | 1/12 |
+  </Tab>
+  
+  <Tab title="Mobile">
+    On mobile, the table transforms to a card-based layout:
+    
+    - Each row becomes a full-width card
+    - Columns stack vertically
+    - Actions appear at the bottom
+    - Grid spans adjust: `col-span-12 md:col-span-{n}`
+  </Tab>
+</Tabs>
+
+### Age Calculation
+
+```typescript
+function calcAge(birthDate: string) {
+  const d = new Date(birthDate);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  return age;
+}
+```
+
+## CSV Export
+
+Administrators can export filtered data to CSV:
+
+```typescript
+function exportCSV(rows: RegistrationRow[]) {
+  const headers = ["Nombre", "Edad", "Teléfono", "Sede", "Categoría", "Fecha"];
+
+  const lines = rows.map((r) => {
+    const sede = normalize(r.venue?.name, "Sin sede");
+    const cat = normalize(r.category?.name, "Sin categoría");
+    const age = calcAge(r.birth_date);
+    const fecha = formatFecha(r.created_at);
+
+    const cells = [
+      r.full_name ?? "",
+      age == null ? "" : String(age),
+      r.phone ?? "",
+      sede,
+      cat,
+      fecha,
+    ].map((x) => `"${String(x).replaceAll('"', '""')}"`);
+
+    return cells.join(",");
+  });
+
+  const csv = [headers.join(","), ...lines].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `registros_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+```
+
+<Note>
+  The export includes only the **filtered** data, not all registrations.
+</Note>
+
+## Data Loading
+
+Registrations are loaded with related venue and category data:
+
+```typescript
+const load = async () => {
+  setLoading(true);
+  setError(null);
+
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from("player_registrations")
+    .select(
+      `
+        id,
+        full_name,
+        birth_date,
+        phone,
+        created_at,
+        venue:venues ( id, name, place ),
+        category:categories ( id, name, year_from, year_to, sort_order )
+      `
+    )
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    setError(error.message);
+    setRows([]);
+  } else {
+    const mapped: RegistrationRow[] = (data ?? []).map((r: any) => ({
+      id: r.id,
+      full_name: r.full_name,
+      birth_date: r.birth_date,
+      phone: r.phone,
+      created_at: r.created_at,
+      venue: r.venue ?? null,
+      category: r.category ?? null,
+    }));
+    setRows(mapped);
+  }
+
+  setLoading(false);
+};
+```
+
+## Actions
+
+### Copy Phone Number
+
+```typescript
+const copyPhone = async (phone: string) => {
+  try {
+    await navigator.clipboard.writeText(phone);
+  } catch {
+    // Silent fail
+  }
+};
+```
+
+### Logout
+
+```typescript
+const handleLogout = async () => {
+  const supabase = createClient();
+  await supabase.auth.signOut();
+  window.location.assign("/auth/login");
+};
+```
+
+## Navigation
+
+The sidebar navigation component:
+
+```tsx
+function Nav({
+  active,
+  onChange,
+}: {
+  active: "registros" | "horarios" | "sedes" | "categorias";
+  onChange: (v: "registros" | "horarios" | "sedes" | "categorias") => void;
+}) {
+  return (
+    <nav className="space-y-2">
+      <button
+        onClick={() => onChange("registros")}
+        className={cn(item, active === "registros" ? activeItem : idleItem)}
+      >
+        <Users size={18} />
+        Registros
+      </button>
+      
+      <button
+        onClick={() => onChange("horarios")}
+        className={cn(item, active === "horarios" ? activeItem : idleItem)}
+      >
+        <CalendarDays size={18} />
+        Horarios
+      </button>
+      
+      <button
+        onClick={() => onChange("sedes")}
+        className={cn(item, active === "sedes" ? activeItem : idleItem)}
+      >
+        <MapPin size={18} />
+        Sedes
+      </button>
+      
+      <button
+        onClick={() => onChange("categorias")}
+        className={cn(item, active === "categorias" ? activeItem : idleItem)}
+      >
+        <Tags size={18} />
+        Categorías
+      </button>
+    </nav>
+  );
+}
+```
+
+## Type Definitions
+
+```typescript
+type Venue = { id: string; name: string; place: string | null };
+
+type Category = {
+  id: string;
+  name: string;
+  year_from: number;
+  year_to: number;
+  sort_order: number | null;
+};
+
+type RegistrationRow = {
+  id: string;
+  full_name: string;
+  birth_date: string;
+  phone: string;
+  created_at: string;
+  venue: Venue | null;
+  category: Category | null;
+};
+
+type AdminView = "registros" | "horarios" | "sedes" | "categorias";
+```
+
+## Related Pages
+
+<CardGroup cols={3}>
+  <Card title="Venue Management" icon="map-pin" href="/features/venue-management">
+    CRUD operations for venues
+  </Card>
+  
+  <Card title="Schedule Management" icon="calendar" href="/features/schedule-management">
+    Configure training schedules
+  </Card>
+  
+  <Card title="Category Management" icon="tags" href="/features/category-management">
+    Manage age categories
+  </Card>
+</CardGroup>

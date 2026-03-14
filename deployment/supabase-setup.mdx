@@ -1,0 +1,450 @@
+---
+title: "Supabase Setup"
+description: "Configure Supabase for authentication and database operations"
+---
+
+## Overview
+
+Toluca Altas Montañas uses Supabase as its backend platform, providing:
+
+- **PostgreSQL Database** for storing players, venues, categories, and schedules
+- **Authentication** for admin panel access
+- **Row Level Security (RLS)** for data protection
+- **Real-time capabilities** through Supabase SSR
+
+This guide walks you through setting up a Supabase project from scratch.
+
+## Create a Supabase Project
+
+<Steps>
+  <Step title="Sign up for Supabase">
+    Go to [supabase.com](https://supabase.com) and create a free account if you don't have one.
+  </Step>
+  
+  <Step title="Create a new project">
+    Click **New Project** and fill in:
+    - **Name:** Toluca Altas Montañas (or your preferred name)
+    - **Database Password:** Choose a strong password (save it securely)
+    - **Region:** Select the region closest to your users
+    - **Pricing Plan:** Start with the free tier
+    
+    Click **Create new project** and wait for provisioning (1-2 minutes).
+  </Step>
+  
+  <Step title="Get your API credentials">
+    Once your project is ready, navigate to **Settings → API**:
+    
+    - Copy **Project URL** → This is your `NEXT_PUBLIC_SUPABASE_URL`
+    - Copy **anon public** key → This is your `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+    
+    Add these to your `.env.local` file as described in [Environment Variables](/deployment/environment-variables).
+  </Step>
+</Steps>
+
+## Database Setup
+
+The application requires a specific database schema with tables for venues, categories, schedules, and player registrations.
+
+### Run SQL Migrations
+
+<Steps>
+  <Step title="Open the SQL Editor">
+    In your Supabase dashboard, navigate to **SQL Editor** in the left sidebar.
+  </Step>
+  
+  <Step title="Create the schema">
+    Create a new query and paste the following SQL schema (from README.md):
+    
+    ```sql
+    begin;
+
+    -- 0) DROP EXISTING TABLES (WARNING: deletes all data)
+    drop table if exists public.player_registrations cascade;
+    drop table if exists public.schedules cascade;
+    drop table if exists public.categories cascade;
+    drop table if exists public.venues cascade;
+
+    -- 1) FUNCTION + TRIGGERS for updated_at
+    create or replace function public.set_updated_at()
+    returns trigger
+    language plpgsql
+    as $$
+    begin
+    new.updated_at = now();
+    return new;
+    end;
+    $$;
+
+    -- 2) VENUES
+    create table public.venues (
+      id uuid primary key default gen_random_uuid(),
+      name text not null,
+      place text not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint venues_unique unique (name, place)
+    );
+
+    create trigger venues_set_updated_at
+    before update on public.venues
+    for each row execute function public.set_updated_at();
+
+    -- 3) CATEGORIES
+    create table public.categories (
+      id uuid primary key default gen_random_uuid(),
+      name text not null unique,
+      year_from int not null,
+      year_to int not null,
+      sort_order int not null default 0,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint categories_year_range check (year_from <= year_to),
+      constraint categories_year_limits check (
+        year_from between 1900 and (extract(year from now())::int + 1)
+        and year_to between 1900 and (extract(year from now())::int + 1)
+      )
+    );
+
+    create trigger categories_set_updated_at
+    before update on public.categories
+    for each row execute function public.set_updated_at();
+
+    -- 4) SCHEDULES
+    create table public.schedules (
+      id uuid primary key default gen_random_uuid(),
+      category_id uuid not null references public.categories(id) on delete cascade,
+      venue_id uuid not null references public.venues(id) on delete cascade,
+      weekday smallint not null, -- 1=Monday ... 7=Sunday
+      start_time time not null,
+      end_time time not null,
+      is_optional boolean not null default false,
+      note text,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint schedules_weekday_valid check (weekday between 1 and 7),
+      constraint schedules_time_valid check (start_time < end_time),
+      constraint schedules_unique unique (category_id, venue_id, weekday, start_time, end_time)
+    );
+
+    create trigger schedules_set_updated_at
+    before update on public.schedules
+    for each row execute function public.set_updated_at();
+
+    create index schedules_by_category on public.schedules(category_id);
+    create index schedules_by_venue on public.schedules(venue_id);
+
+    -- 5) PLAYER REGISTRATIONS
+    create table public.player_registrations (
+      id uuid primary key default gen_random_uuid(),
+      full_name text not null,
+      birth_date date not null,
+      birth_year smallint generated always as ((extract(year from birth_date))::smallint) stored,
+      phone text not null,
+      venue_id uuid not null references public.venues(id) on delete restrict,
+      category_id uuid not null references public.categories(id) on delete restrict,
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists idx_player_reg_birth_year on public.player_registrations(birth_year);
+    create index if not exists idx_player_reg_venue on public.player_registrations(venue_id);
+    create index if not exists idx_player_reg_category on public.player_registrations(category_id);
+
+    commit;
+    ```
+    
+    Click **Run** to execute the schema creation.
+  </Step>
+  
+  <Step title="Seed initial data">
+    Create another new query and paste the seed data:
+    
+    ```sql
+    begin;
+
+    -- VENUES
+    insert into public.venues (name, place)
+    values
+      ('Río Blanco', 'Río Blanco, Veracruz - Estadio 7 de Enero'),
+      ('Jalapilla', 'Jalapilla, Veracruz - Campo Jalapilla')
+    on conflict (name, place) do nothing;
+
+    -- CATEGORIES
+    insert into public.categories (name, year_from, year_to, sort_order)
+    values
+      ('Dientes de Leche', 2020, 2021, 1),
+      ('Chupón', 2018, 2019, 2),
+      ('Biberón', 2016, 2017, 3),
+      ('Pony', 2014, 2015, 4),
+      ('Infantil', 2012, 2013, 5),
+      ('Intermedia', 2010, 2011, 6),
+      ('Juvenil', 2008, 2009, 7)
+    on conflict (name) do update
+    set year_from = excluded.year_from,
+        year_to = excluded.year_to,
+        sort_order = excluded.sort_order;
+
+    -- SCHEDULES
+    insert into public.schedules (category_id, venue_id, weekday, start_time, end_time, is_optional, note)
+    select
+      c.id,
+      v.id,
+      s.weekday,
+      s.start_time,
+      s.end_time,
+      false,
+      null
+    from public.categories c
+    join public.venues v on v.name in ('Río Blanco', 'Jalapilla')
+    join (
+      values
+        ('Río Blanco'::text, 1::smallint, '16:00'::time, '18:00'::time),
+        ('Río Blanco'::text, 2::smallint, '16:30'::time, '18:00'::time),
+        ('Río Blanco'::text, 3::smallint, '16:00'::time, '18:00'::time),
+        ('Jalapilla'::text, 2::smallint, '16:00'::time, '18:00'::time),
+        ('Jalapilla'::text, 3::smallint, '16:30'::time, '18:00'::time),
+        ('Jalapilla'::text, 4::smallint, '16:00'::time, '18:00'::time)
+    ) as s(venue_name, weekday, start_time, end_time)
+      on s.venue_name = v.name
+    on conflict (category_id, venue_id, weekday, start_time, end_time) do nothing;
+
+    commit;
+    ```
+    
+    Click **Run** to populate your database with initial venues, categories, and schedules.
+  </Step>
+  
+  <Step title="Verify the tables">
+    Navigate to **Table Editor** in the sidebar and confirm you see:
+    - `venues` (2 rows)
+    - `categories` (7 rows)
+    - `schedules` (6 rows)
+    - `player_registrations` (0 rows initially)
+  </Step>
+</Steps>
+
+<Warning>
+  **Important:** The `birth_year` column in `player_registrations` is a **generated column**. Never insert values into this column manually—PostgreSQL calculates it automatically from `birth_date`.
+</Warning>
+
+## Authentication Configuration
+
+The admin panel requires authentication to restrict access to authorized users.
+
+<Steps>
+  <Step title="Enable Email authentication">
+    Navigate to **Authentication → Providers** in your Supabase dashboard.
+    
+    Ensure **Email** is enabled (it's enabled by default).
+  </Step>
+  
+  <Step title="Create an admin user">
+    Go to **Authentication → Users** and click **Add user**.
+    
+    - **Email:** Your admin email
+    - **Password:** Choose a strong password
+    - **Auto Confirm User:** Enable this for immediate access
+    
+    Click **Create user**.
+  </Step>
+  
+  <Step title="Configure email templates (optional)">
+    For production, customize email templates under **Authentication → Email Templates**:
+    - Confirm signup
+    - Reset password
+    - Magic link
+    
+    Update the templates with your branding and contact information.
+  </Step>
+</Steps>
+
+## Row Level Security (RLS)
+
+Row Level Security protects your data by controlling who can access which rows.
+
+<Note>
+  RLS is optional for this project since the admin panel uses authentication at the application level. However, enabling RLS adds an extra layer of security.
+</Note>
+
+### Enable RLS (Optional)
+
+If you want to enable RLS:
+
+<Steps>
+  <Step title="Enable RLS on tables">
+    In the **SQL Editor**, run:
+    
+    ```sql
+    alter table public.player_registrations enable row level security;
+    alter table public.venues enable row level security;
+    alter table public.categories enable row level security;
+    alter table public.schedules enable row level security;
+    ```
+  </Step>
+  
+  <Step title="Create policies">
+    Create policies that allow public read access but require authentication for writes:
+    
+    ```sql
+    -- Allow anonymous users to insert player registrations (public landing page)
+    create policy "Anyone can register players"
+      on public.player_registrations for insert
+      to anon
+      with check (true);
+
+    -- Allow authenticated users (admins) to view all registrations
+    create policy "Authenticated users can view registrations"
+      on public.player_registrations for select
+      to authenticated
+      using (true);
+
+    -- Allow public read access to venues, categories, and schedules
+    create policy "Public read access to venues"
+      on public.venues for select
+      to anon, authenticated
+      using (true);
+
+    create policy "Public read access to categories"
+      on public.categories for select
+      to anon, authenticated
+      using (true);
+
+    create policy "Public read access to schedules"
+      on public.schedules for select
+      to anon, authenticated
+      using (true);
+
+    -- Allow authenticated users to manage venues, categories, and schedules
+    create policy "Authenticated users can manage venues"
+      on public.venues for all
+      to authenticated
+      using (true)
+      with check (true);
+
+    create policy "Authenticated users can manage categories"
+      on public.categories for all
+      to authenticated
+      using (true)
+      with check (true);
+
+    create policy "Authenticated users can manage schedules"
+      on public.schedules for all
+      to authenticated
+      using (true)
+      with check (true);
+    ```
+  </Step>
+</Steps>
+
+## Supabase Client Configuration
+
+The application uses two Supabase client configurations:
+
+### Server Client (`lib/supabase/server.ts:9`)
+
+Used for server-side operations with cookie-based authentication:
+
+```typescript
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+
+export async function createClient() {
+  const cookieStore = await cookies();
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options),
+            );
+          } catch {
+            // Ignore errors from Server Components
+          }
+        },
+      },
+    },
+  );
+}
+```
+
+### Browser Client (`lib/supabase/client.ts:3`)
+
+Used for client-side operations:
+
+```typescript
+import { createBrowserClient } from "@supabase/ssr";
+
+export function createClient() {
+  return createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+  );
+}
+```
+
+<Note>
+  Both clients require the same environment variables: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+</Note>
+
+## Testing the Connection
+
+Verify your Supabase setup is working correctly:
+
+<Steps>
+  <Step title="Start the development server">
+    ```bash
+    npm run dev
+    ```
+  </Step>
+  
+  <Step title="Test player registration">
+    Navigate to `http://localhost:3000` and try to register a new player.
+    
+    If successful, check the **Table Editor → player_registrations** in Supabase to see the new record.
+  </Step>
+  
+  <Step title="Test admin authentication">
+    Navigate to your admin panel login page and sign in with the admin user you created.
+    
+    Verify you can see the player registrations table.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+**Connection errors**
+- Verify your environment variables are correct
+- Check that your Supabase project is active (not paused)
+- Ensure you've restarted your dev server after adding environment variables
+
+**Authentication issues**
+- Confirm the user exists in **Authentication → Users**
+- Check that email authentication is enabled in **Authentication → Providers**
+- Verify the user's email is confirmed
+
+**Database errors**
+- Run the SQL schema migration again if tables are missing
+- Check the Supabase logs under **Logs → Postgres**
+- Verify foreign key relationships are correct
+
+**RLS blocking access**
+- If RLS is enabled but queries fail, check your policies
+- Use the **SQL Editor** to test queries directly
+- Temporarily disable RLS to isolate the issue
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="gear" href="/deployment/environment-variables">
+    Configure environment variables for your setup
+  </Card>
+  <Card title="Production Deployment" icon="rocket" href="/deployment/production">
+    Deploy your application with Supabase
+  </Card>
+</CardGroup>

@@ -1,0 +1,447 @@
+---
+title: Setup
+description: Complete installation and configuration guide for Toluca Altas Montañas
+---
+
+This guide provides detailed instructions for setting up the Toluca Altas Montañas application, including system requirements, environment configuration, and database setup.
+
+## System Requirements
+
+### Software Requirements
+
+- **Node.js**: Version 20.x or higher (tested with v24.14.0)
+- **Package Manager**: npm (comes with Node.js), yarn, or pnpm
+- **Git**: For version control and cloning the repository
+- **Supabase Account**: Free tier is sufficient for development
+
+### Supported Operating Systems
+
+- macOS (Intel & Apple Silicon)
+- Linux (Ubuntu, Debian, Fedora, etc.)
+- Windows (via WSL recommended)
+
+## Installation
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone the project from GitHub:
+
+    ```bash
+    git clone https://github.com/MeguinE/TolucaFC.git
+    cd TolucaFC
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    Install all required Node.js packages:
+
+    <CodeGroup>
+      ```bash npm
+      npm install
+      ```
+
+      ```bash yarn
+      yarn install
+      ```
+
+      ```bash pnpm
+      pnpm install
+      ```
+    </CodeGroup>
+
+    ### Key Dependencies
+
+    The project includes:
+
+    - **Next.js** (latest) - React framework with App Router
+    - **Supabase** (`@supabase/supabase-js`, `@supabase/ssr`) - Backend and authentication
+    - **React** (v19) - UI library
+    - **Tailwind CSS** (v3.4) - Utility-first CSS framework
+    - **Lucide React** - Icon library
+    - **Radix UI** - Accessible component primitives
+    - **TypeScript** (v5) - Type safety
+  </Step>
+
+  <Step title="Create Supabase project">
+    1. Go to [supabase.com](https://supabase.com) and sign in or create an account
+    2. Click **New Project**
+    3. Choose an organization and provide:
+       - Project name (e.g., "toluca-altas-montanas")
+       - Database password (save this securely)
+       - Region (choose closest to your users)
+    4. Click **Create new project** and wait for provisioning to complete
+  </Step>
+
+  <Step title="Configure environment variables">
+    Create a `.env.local` file in the project root:
+
+    ```bash
+    NEXT_PUBLIC_SUPABASE_URL=YOUR_SUPABASE_URL
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+    ```
+
+    **Where to find these values:**
+
+    1. In your Supabase project dashboard, go to **Settings** → **API**
+    2. Copy the **Project URL** (e.g., `https://xxxxxxxxxxxxx.supabase.co`)
+    3. Copy the **anon/public** key from **Project API keys**
+
+    <Note>
+      The environment variable naming has been updated from `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the latest version. Both formats are shown in the README for compatibility.
+    </Note>
+
+    ### Supabase Client Configuration
+
+    The application creates a Supabase client in `lib/supabase/client.ts`:
+
+    ```typescript lib/supabase/client.ts
+    import { createBrowserClient } from "@supabase/ssr";
+
+    export function createClient() {
+      return createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      );
+    }
+    ```
+  </Step>
+</Steps>
+
+## Database Configuration
+
+### Database Schema Setup
+
+The application uses PostgreSQL via Supabase with the following tables:
+
+- **venues** - Training locations/stadiums
+- **categories** - Age-based player categories
+- **schedules** - Training schedules (linked to venues and categories)
+- **player_registrations** - Player registration data
+
+<Steps>
+  <Step title="Run schema creation script">
+    1. In your Supabase dashboard, navigate to **SQL Editor**
+    2. Click **New query**
+    3. Copy and paste the following schema script:
+
+    ```sql
+    begin;
+
+    -- 0) DROP EXISTING TABLES (WARNING: This deletes all data)
+    drop table if exists public.player_registrations cascade;
+    drop table if exists public.schedules cascade;
+    drop table if exists public.categories cascade;
+    drop table if exists public.venues cascade;
+
+    -- 1) FUNCTION + TRIGGERS for updated_at
+    create or replace function public.set_updated_at()
+    returns trigger
+    language plpgsql
+    as $$
+    begin
+    new.updated_at = now();
+    return new;
+    end;
+    $$;
+
+    -- 2) VENUES (Sedes)
+    create table public.venues (
+      id uuid primary key default gen_random_uuid(),
+      name text not null,
+      place text not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint venues_unique unique (name, place)
+    );
+
+    create trigger venues_set_updated_at
+    before update on public.venues
+    for each row execute function public.set_updated_at();
+
+    -- 3) CATEGORIES (Categorías)
+    create table public.categories (
+      id uuid primary key default gen_random_uuid(),
+      name text not null unique,
+      year_from int not null,
+      year_to int not null,
+      sort_order int not null default 0,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint categories_year_range check (year_from <= year_to),
+      constraint categories_year_limits check (
+        year_from between 1900 and (extract(year from now())::int + 1)
+        and year_to between 1900 and (extract(year from now())::int + 1)
+      )
+    );
+
+    create trigger categories_set_updated_at
+    before update on public.categories
+    for each row execute function public.set_updated_at();
+
+    -- 4) SCHEDULES (Horarios)
+    create table public.schedules (
+      id uuid primary key default gen_random_uuid(),
+      category_id uuid not null references public.categories(id) on delete cascade,
+      venue_id uuid not null references public.venues(id) on delete cascade,
+      weekday smallint not null, -- 1=Monday ... 7=Sunday
+      start_time time not null,
+      end_time time not null,
+      is_optional boolean not null default false,
+      note text,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint schedules_weekday_valid check (weekday between 1 and 7),
+      constraint schedules_time_valid check (start_time < end_time),
+      constraint schedules_unique unique (category_id, venue_id, weekday, start_time, end_time)
+    );
+
+    create trigger schedules_set_updated_at
+    before update on public.schedules
+    for each row execute function public.set_updated_at();
+
+    create index schedules_by_category on public.schedules(category_id);
+    create index schedules_by_venue on public.schedules(venue_id);
+
+    -- 5) PLAYER REGISTRATIONS (Registros)
+    create table public.player_registrations (
+      id uuid primary key default gen_random_uuid(),
+      full_name text not null,
+      birth_date date not null,
+      birth_year smallint generated always as ((extract(year from birth_date))::smallint) stored,
+      phone text not null,
+      venue_id uuid not null references public.venues(id) on delete restrict,
+      category_id uuid not null references public.categories(id) on delete restrict,
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists idx_player_reg_birth_year on public.player_registrations(birth_year);
+    create index if not exists idx_player_reg_venue on public.player_registrations(venue_id);
+    create index if not exists idx_player_reg_category on public.player_registrations(category_id);
+
+    commit;
+    ```
+
+    4. Click **Run** to execute the script
+
+    <Warning>
+      This script includes `DROP TABLE` statements that will delete existing data. Only run this on a fresh database or ensure you have backups.
+    </Warning>
+  </Step>
+
+  <Step title="Run seed data script">
+    After creating the schema, insert initial data for venues, categories, and schedules:
+
+    ```sql
+    begin;
+
+    -- VENUES
+    insert into public.venues (name, place)
+    values
+      ('Río Blanco', 'Río Blanco, Veracruz - Estadio 7 de Enero'),
+      ('Jalapilla', 'Jalapilla, Veracruz - Campo Jalapilla')
+    on conflict (name, place) do nothing;
+
+    -- CATEGORIES
+    insert into public.categories (name, year_from, year_to, sort_order)
+    values
+      ('Dientes de Leche', 2020, 2021, 1),
+      ('Chupón', 2018, 2019, 2),
+      ('Biberón', 2016, 2017, 3),
+      ('Pony', 2014, 2015, 4),
+      ('Infantil', 2012, 2013, 5),
+      ('Intermedia', 2010, 2011, 6),
+      ('Juvenil', 2008, 2009, 7)
+    on conflict (name) do update
+    set year_from = excluded.year_from,
+        year_to = excluded.year_to,
+        sort_order = excluded.sort_order;
+
+    -- SCHEDULES
+    insert into public.schedules (category_id, venue_id, weekday, start_time, end_time, is_optional, note)
+    select
+      c.id,
+      v.id,
+      s.weekday,
+      s.start_time,
+      s.end_time,
+      false,
+      null
+    from public.categories c
+    join public.venues v on v.name in ('Río Blanco', 'Jalapilla')
+    join (
+      values
+        ('Río Blanco'::text, 1::smallint, '16:00'::time, '18:00'::time),
+        ('Río Blanco'::text, 2::smallint, '16:30'::time, '18:00'::time),
+        ('Río Blanco'::text, 3::smallint, '16:00'::time, '18:00'::time),
+        ('Jalapilla'::text, 2::smallint, '16:00'::time, '18:00'::time),
+        ('Jalapilla'::text, 3::smallint, '16:30'::time, '18:00'::time),
+        ('Jalapilla'::text, 4::smallint, '16:00'::time, '18:00'::time)
+    ) as s(venue_name, weekday, start_time, end_time)
+      on s.venue_name = v.name
+    on conflict (category_id, venue_id, weekday, start_time, end_time) do nothing;
+
+    commit;
+    ```
+
+    This creates:
+    - 2 venues: Río Blanco and Jalapilla
+    - 7 age categories (from "Dientes de Leche" for 2020-2021 births to "Juvenil" for 2008-2009)
+    - Multiple training schedules across different weekdays and times
+  </Step>
+</Steps>
+
+### Important Database Notes
+
+<Note>
+  The `birth_year` column in `player_registrations` is a **GENERATED ALWAYS** column, computed automatically from `birth_date`. Never insert this value manually - it will cause an error.
+</Note>
+
+### Row Level Security (RLS)
+
+The schema supports optional Row Level Security. For development, you may disable RLS or configure policies based on your authentication requirements.
+
+## Development Workflow
+
+### Available Scripts
+
+The project includes the following npm scripts:
+
+<CodeGroup>
+  ```bash Development
+  npm run dev
+  ```
+
+  ```bash Build
+  npm run build
+  ```
+
+  ```bash Production
+  npm run start
+  ```
+
+  ```bash Lint
+  npm run lint
+  ```
+</CodeGroup>
+
+### Script Details
+
+| Script | Description |
+|--------|-------------|
+| `npm run dev` | Starts Next.js development server on `http://localhost:3000` with hot reload |
+| `npm run build` | Creates an optimized production build |
+| `npm run start` | Runs the production build (must run `build` first) |
+| `npm run lint` | Runs ESLint to check code quality |
+
+### Development Server
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+The application will be available at:
+- **Landing Page**: http://localhost:3000
+- **Admin Panel**: http://localhost:3000/admin
+
+<Tip>
+  The development server supports hot module replacement (HMR), so changes to your code will be reflected immediately without requiring a full page reload.
+</Tip>
+
+## Supabase Configuration Details
+
+### Authentication Setup
+
+For the admin panel, you'll need to configure Supabase Auth:
+
+1. In your Supabase dashboard, go to **Authentication** → **Users**
+2. Click **Add user** → **Create new user**
+3. Enter email and password for admin access
+4. This user can now log into the admin panel
+
+### Client Files
+
+The application includes Supabase client configuration files:
+
+- `lib/supabase/client.ts` - Browser client for client components
+- `lib/supabase/server.ts` - Server client for server components and API routes
+- `lib/supabase/proxy.ts` - Proxy configuration if needed
+
+## Common Issues and Troubleshooting
+
+### Environment Variables Not Loading
+
+**Problem**: Application can't connect to Supabase
+
+**Solution**:
+- Ensure `.env.local` is in the project root (not in subdirectories)
+- Restart the development server after creating/modifying `.env.local`
+- Verify variable names start with `NEXT_PUBLIC_` for client-side access
+- Check that you're using `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not `ANON_KEY`)
+
+### Database Schema Errors
+
+**Problem**: Tables already exist or conflicts during schema creation
+
+**Solution**:
+- The schema script includes `DROP TABLE IF EXISTS` statements
+- Run the entire schema script in one transaction (from `begin;` to `commit;`)
+- Ensure you're running it in the SQL Editor, not the database migrations panel
+
+### Birth Year Column Error
+
+**Problem**: Error inserting player registration - "cannot insert into generated column"
+
+**Solution**:
+- Do not include `birth_year` in INSERT statements
+- This column is automatically computed from `birth_date`
+- Example correct insert:
+  ```sql
+  INSERT INTO player_registrations (full_name, birth_date, phone, venue_id, category_id)
+  VALUES ('John Doe', '2015-03-15', '555-1234', '<venue_uuid>', '<category_uuid>');
+  ```
+
+### Port Already in Use
+
+**Problem**: Port 3000 is already in use
+
+**Solution**:
+- Stop other applications using port 3000
+- Or specify a different port:
+  ```bash
+  npm run dev -- -p 3001
+  ```
+
+### Node Version Issues
+
+**Problem**: Errors related to Node.js version
+
+**Solution**:
+- Ensure you're using Node.js v20 or higher
+- Check version: `node --version`
+- Use [nvm](https://github.com/nvm-sh/nvm) to manage Node versions:
+  ```bash
+  nvm install 20
+  nvm use 20
+  ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Features" icon="star" href="/features">
+    Explore the landing page and admin panel features
+  </Card>
+
+  <Card title="Database Schema" icon="database" href="/database/schema">
+    Deep dive into the database structure and relationships
+  </Card>
+
+  <Card title="API Reference" icon="code" href="/api/player-registrations">
+    Learn about the API routes and server actions
+  </Card>
+
+  <Card title="Deployment" icon="rocket" href="/deployment/production">
+    Deploy to production with Vercel or other platforms
+  </Card>
+</CardGroup>

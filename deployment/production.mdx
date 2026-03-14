@@ -1,0 +1,483 @@
+---
+title: "Production Deployment"
+description: "Deploy Toluca Altas Montañas to production environments"
+---
+
+## Overview
+
+This guide covers deploying Toluca Altas Montañas to production using Vercel, the recommended hosting platform for Next.js applications. The deployment process includes:
+
+- Building the Next.js application
+- Configuring environment variables
+- Setting up Supabase for production
+- Deploying to Vercel
+- Post-deployment verification
+
+## Prerequisites
+
+Before deploying to production, ensure you have:
+
+- A Supabase project configured (see [Supabase Setup](/deployment/supabase-setup))
+- A GitHub/GitLab account with your code repository
+- A Vercel account (free tier available)
+- Environment variables ready (see [Environment Variables](/deployment/environment-variables))
+
+## Build Process
+
+The application uses Next.js build scripts defined in `package.json:4-6`.
+
+### Local Build Test
+
+Before deploying, test the production build locally:
+
+<Steps>
+  <Step title="Run the production build">
+    ```bash
+    npm run build
+    ```
+    
+    This command:
+    - Compiles TypeScript code
+    - Optimizes React components
+    - Generates static pages
+    - Creates production bundles
+  </Step>
+  
+  <Step title="Start the production server">
+    ```bash
+    npm run start
+    ```
+    
+    Test your app at `http://localhost:3000` to ensure everything works as expected.
+  </Step>
+  
+  <Step title="Fix any build errors">
+    If the build fails:
+    - Check for TypeScript errors (`npm run lint`)
+    - Verify all environment variables are set
+    - Ensure all imports are correct
+    - Review the build output for specific error messages
+  </Step>
+</Steps>
+
+<Note>
+  The build requires `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to be set in your `.env.local` file, as these are embedded in the client-side bundle.
+</Note>
+
+## Deployment to Vercel
+
+Vercel is the recommended platform for deploying Next.js applications, offering seamless integration and automatic deployments.
+
+<Steps>
+  <Step title="Push your code to GitHub">
+    Ensure your code is pushed to a GitHub repository:
+    
+    ```bash
+    git add .
+    git commit -m "Prepare for production deployment"
+    git push origin main
+    ```
+  </Step>
+  
+  <Step title="Sign up for Vercel">
+    Go to [vercel.com](https://vercel.com) and sign up using your GitHub account.
+  </Step>
+  
+  <Step title="Import your project">
+    - Click **Add New → Project**
+    - Select your repository from the list
+    - Vercel will automatically detect it's a Next.js project
+  </Step>
+  
+  <Step title="Configure project settings">
+    Before deploying, configure:
+    
+    - **Framework Preset:** Next.js (auto-detected)
+    - **Root Directory:** `.` (unless your code is in a subdirectory)
+    - **Build Command:** `npm run build` (default)
+    - **Output Directory:** `.next` (default)
+  </Step>
+  
+  <Step title="Add environment variables">
+    In the **Environment Variables** section, add:
+    
+    | Name | Value |
+    |------|-------|
+    | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
+    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Your Supabase anon public key |
+    
+    <Warning>
+      Make sure to add these variables for **Production**, **Preview**, and **Development** environments if you want consistent behavior across all deployments.
+    </Warning>
+  </Step>
+  
+  <Step title="Deploy">
+    Click **Deploy** and wait for the build to complete (usually 1-2 minutes).
+    
+    Vercel will:
+    - Clone your repository
+    - Install dependencies (`npm install`)
+    - Run the build (`npm run build`)
+    - Deploy to a global CDN
+  </Step>
+  
+  <Step title="Get your production URL">
+    Once deployed, Vercel provides:
+    - **Production URL:** `https://your-project.vercel.app`
+    - **Preview URLs:** Automatic URLs for each branch and PR
+    
+    Visit your production URL to verify the deployment.
+  </Step>
+</Steps>
+
+## Environment Variables in Production
+
+### Required Variables
+
+Ensure these environment variables are set in your Vercel project settings:
+
+<ParamField path="NEXT_PUBLIC_SUPABASE_URL" type="string" required>
+  Your **production** Supabase project URL.
+  
+  <Warning>
+    Use your production Supabase project, not your development/testing project.
+  </Warning>
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" type="string" required>
+  Your **production** Supabase anonymous key.
+</ParamField>
+
+### Managing Environment Variables
+
+To update environment variables after deployment:
+
+<Steps>
+  <Step title="Navigate to project settings">
+    In Vercel dashboard, go to your project → **Settings → Environment Variables**.
+  </Step>
+  
+  <Step title="Add or update variables">
+    Add new variables or edit existing ones.
+  </Step>
+  
+  <Step title="Redeploy">
+    Environment variables require a redeploy to take effect:
+    - Go to **Deployments**
+    - Click the three dots on the latest deployment
+    - Select **Redeploy**
+  </Step>
+</Steps>
+
+## Database Migration in Production
+
+If you're using a separate Supabase project for production:
+
+<Steps>
+  <Step title="Create a production Supabase project">
+    Follow the [Supabase Setup](/deployment/supabase-setup) guide to create a new project for production.
+  </Step>
+  
+  <Step title="Run the schema migration">
+    Copy the SQL schema from the [Supabase Setup](/deployment/supabase-setup#run-sql-migrations) page and run it in your production Supabase project's SQL Editor.
+  </Step>
+  
+  <Step title="Seed production data">
+    Run the seed SQL to populate venues, categories, and schedules.
+    
+    <Note>
+      Review the seed data to ensure it matches your production requirements. You may need to customize venues and schedules.
+    </Note>
+  </Step>
+  
+  <Step title="Create admin users">
+    In your production Supabase project, create admin users under **Authentication → Users**.
+  </Step>
+  
+  <Step title="Update environment variables">
+    Update your Vercel project's environment variables to point to the production Supabase project.
+  </Step>
+</Steps>
+
+## Supabase Production Configuration
+
+### Best Practices for Production
+
+<Steps>
+  <Step title="Enable database backups">
+    Supabase Pro and higher plans include automatic daily backups. Enable this in **Settings → Database → Backups**.
+  </Step>
+  
+  <Step title="Configure email providers">
+    For production authentication emails, configure a custom email provider under **Authentication → Email Templates**:
+    - Use a service like SendGrid, AWS SES, or Mailgun
+    - Customize templates with your branding
+  </Step>
+  
+  <Step title="Set up monitoring">
+    Enable monitoring in **Settings → Integrations** to track:
+    - Database performance
+    - API usage
+    - Error rates
+  </Step>
+  
+  <Step title="Review Row Level Security">
+    Ensure RLS policies are configured correctly for production data protection. See [Supabase Setup](/deployment/supabase-setup#row-level-security-rls).
+  </Step>
+  
+  <Step title="Configure rate limiting">
+    Review and adjust rate limits in **Settings → API** to prevent abuse.
+  </Step>
+</Steps>
+
+## Performance Optimization
+
+Optimize your production deployment for better performance:
+
+### Next.js Configuration
+
+The `next.config.ts` includes basic optimizations:
+
+```typescript
+const nextConfig: NextConfig = {
+  cacheComponents: true,
+  images: {
+    qualities: [60, 70, 75, 80, 85, 90, 95, 100],
+  },
+};
+```
+
+### Additional Optimizations
+
+<Steps>
+  <Step title="Enable Vercel Analytics">
+    Add Vercel Analytics to track real user performance:
+    
+    ```bash
+    npm install @vercel/analytics
+    ```
+    
+    Add to your root layout:
+    
+    ```typescript
+    import { Analytics } from '@vercel/analytics/react';
+    
+    export default function RootLayout({ children }) {
+      return (
+        <html>
+          <body>
+            {children}
+            <Analytics />
+          </body>
+        </html>
+      );
+    }
+    ```
+  </Step>
+  
+  <Step title="Optimize images">
+    Use Next.js `<Image>` component for automatic optimization. The config already supports various quality levels.
+  </Step>
+  
+  <Step title="Enable Supabase connection pooling">
+    For high-traffic applications, enable connection pooling in Supabase **Settings → Database → Connection Pooling**.
+  </Step>
+  
+  <Step title="Use Edge Functions (optional)">
+    For data-intensive operations, consider Supabase Edge Functions to reduce latency.
+  </Step>
+</Steps>
+
+## Monitoring and Logging
+
+### Vercel Monitoring
+
+Monitor your deployment in the Vercel dashboard:
+
+- **Analytics:** View page views, visitors, and performance metrics
+- **Logs:** Check function execution logs and errors
+- **Deployments:** Track deployment history and status
+
+### Supabase Monitoring
+
+Monitor your database in the Supabase dashboard:
+
+- **Database → Logs:** View database queries and errors
+- **API → Logs:** Track API requests and authentication events
+- **Database → Performance:** Monitor query performance
+
+### Error Tracking
+
+For advanced error tracking, consider integrating:
+
+- **Sentry** for error monitoring
+- **LogRocket** for session replay
+- **Datadog** for full-stack observability
+
+## Common Deployment Issues
+
+### Build Failures
+
+**Error: "Module not found"**
+- Ensure all dependencies are in `package.json`
+- Run `npm install` locally and commit `package-lock.json`
+- Check for case-sensitive import paths
+
+**Error: "Environment variable not defined"**
+- Verify environment variables are set in Vercel project settings
+- Ensure variable names match exactly (including `NEXT_PUBLIC_` prefix)
+- Redeploy after adding variables
+
+### Runtime Errors
+
+**Error: "Failed to fetch from Supabase"**
+- Verify Supabase URL and key are correct in production environment variables
+- Check Supabase project is active (not paused)
+- Review Supabase API logs for errors
+
+**Error: "Authentication failed"**
+- Ensure admin users exist in production Supabase project
+- Verify authentication is enabled in Supabase **Authentication → Providers**
+- Check for CORS issues in Supabase settings
+
+### Performance Issues
+
+**Slow page loads**
+- Enable Vercel Analytics to identify bottlenecks
+- Check Supabase query performance in database logs
+- Consider adding database indexes for frequently queried columns
+- Review and optimize large SQL queries
+
+**High database usage**
+- Monitor connection pool usage in Supabase
+- Implement caching for frequently accessed data
+- Use Supabase Edge Caching for static data
+
+## Continuous Deployment
+
+Vercel automatically deploys your application when you push to GitHub:
+
+- **Main branch:** Deploys to production
+- **Other branches:** Creates preview deployments
+- **Pull requests:** Generates preview URLs for testing
+
+### Deployment Workflow
+
+<Steps>
+  <Step title="Develop locally">
+    Make changes and test locally with `npm run dev`.
+  </Step>
+  
+  <Step title="Create a feature branch">
+    ```bash
+    git checkout -b feature/new-feature
+    ```
+  </Step>
+  
+  <Step title="Push and create PR">
+    ```bash
+    git push origin feature/new-feature
+    ```
+    
+    Vercel creates a preview deployment for the PR.
+  </Step>
+  
+  <Step title="Review and merge">
+    Review the preview deployment, then merge to main.
+  </Step>
+  
+  <Step title="Automatic production deployment">
+    Vercel automatically deploys the merged changes to production.
+  </Step>
+</Steps>
+
+## Post-Deployment Checklist
+
+After deploying to production:
+
+<Steps>
+  <Step title="Test core functionality">
+    - Register a new player on the landing page
+    - Log in to the admin panel
+    - View player registrations
+    - Test venue and schedule management
+  </Step>
+  
+  <Step title="Verify environment variables">
+    - Check that Supabase connection works
+    - Ensure all features are functional
+  </Step>
+  
+  <Step title="Test authentication">
+    - Log in as admin
+    - Log out and log back in
+    - Test password reset (if configured)
+  </Step>
+  
+  <Step title="Monitor initial traffic">
+    - Check Vercel Analytics for visitor data
+    - Review Supabase logs for errors
+    - Monitor performance metrics
+  </Step>
+  
+  <Step title="Set up alerts">
+    - Configure Vercel alerts for deployment failures
+    - Set up Supabase alerts for database issues
+  </Step>
+</Steps>
+
+## Custom Domain (Optional)
+
+To use a custom domain instead of `your-project.vercel.app`:
+
+<Steps>
+  <Step title="Add domain in Vercel">
+    Go to your project → **Settings → Domains** → **Add Domain**.
+  </Step>
+  
+  <Step title="Configure DNS">
+    Add the DNS records provided by Vercel to your domain registrar:
+    - **A record** or **CNAME record** pointing to Vercel's servers
+  </Step>
+  
+  <Step title="Enable HTTPS">
+    Vercel automatically provisions an SSL certificate (usually within minutes).
+  </Step>
+  
+  <Step title="Update Supabase redirect URLs">
+    In Supabase **Authentication → URL Configuration**, add your custom domain to the allowed redirect URLs.
+  </Step>
+</Steps>
+
+## Rollback Strategy
+
+If a deployment introduces issues:
+
+<Steps>
+  <Step title="Navigate to Deployments">
+    In Vercel dashboard, go to **Deployments**.
+  </Step>
+  
+  <Step title="Find the last working deployment">
+    Identify the previous stable deployment.
+  </Step>
+  
+  <Step title="Promote to production">
+    Click the three dots → **Promote to Production**.
+  </Step>
+  
+  <Step title="Fix the issue">
+    Investigate and fix the problem in your code, then redeploy.
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="gear" href="/deployment/environment-variables">
+    Review environment variable configuration
+  </Card>
+  <Card title="Supabase Setup" icon="database" href="/deployment/supabase-setup">
+    Configure Supabase for production
+  </Card>
+</CardGroup>

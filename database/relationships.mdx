@@ -1,0 +1,418 @@
+---
+title: "Relationships"
+description: "Foreign keys and table relationships in the Toluca Altas Montañas database"
+---
+
+## Overview
+
+The database uses **foreign key constraints** to maintain referential integrity between tables. The schema implements a hub-and-spoke pattern where `venues` and `categories` serve as lookup tables referenced by both `schedules` and `player_registrations`.
+
+<Note>
+  All foreign keys use UUIDs for references, providing globally unique identifiers across tables.
+</Note>
+
+---
+
+## Entity Relationship Diagram
+
+```
+┌─────────────────┐
+│     venues      │
+├─────────────────┤
+│ id (PK)         │──┐
+│ name            │  │
+│ place           │  │
+│ created_at      │  │
+│ updated_at      │  │
+└─────────────────┘  │
+                     │
+                     │ ON DELETE CASCADE
+                     │
+┌─────────────────┐  │  ┌──────────────────────┐
+│   categories    │  │  │      schedules       │
+├─────────────────┤  │  ├──────────────────────┤
+│ id (PK)         │──┼──│ id (PK)              │
+│ name            │  │  │ category_id (FK)     │
+│ year_from       │  └──│ venue_id (FK)        │
+│ year_to         │     │ weekday              │
+│ sort_order      │     │ start_time           │
+│ created_at      │     │ end_time             │
+│ updated_at      │     │ is_optional          │
+└─────────────────┘     │ note                 │
+        │               │ created_at           │
+        │               │ updated_at           │
+        │               └──────────────────────┘
+        │ ON DELETE CASCADE
+        │
+        │
+        │ ON DELETE RESTRICT
+        │
+        │               ┌──────────────────────────┐
+        │               │  player_registrations    │
+        │               ├──────────────────────────┤
+        │               │ id (PK)                  │
+        └───────────────│ category_id (FK)         │
+                        │ venue_id (FK)            │
+┌─────────────────┐    │ full_name                │
+│     venues      │    │ birth_date               │
+│ id (PK)         │────│ birth_year (GENERATED)   │
+└─────────────────┘    │ phone                    │
+  ON DELETE RESTRICT   │ created_at               │
+                        └──────────────────────────┘
+```
+
+---
+
+## Foreign Key Relationships
+
+### schedules → categories
+
+```sql
+category_id uuid not null references public.categories(id) on delete cascade
+```
+
+<Accordion title="Details">
+  - **Parent Table**: `categories`
+  - **Child Table**: `schedules`
+  - **Foreign Key**: `schedules.category_id` → `categories.id`
+  - **Delete Behavior**: `CASCADE`
+  
+  <Warning>
+    When a category is deleted, **all associated schedules are automatically deleted**.
+  </Warning>
+  
+  **Example:**
+  ```sql
+  -- If you delete "Pony" category
+  DELETE FROM categories WHERE name = 'Pony';
+  
+  -- All schedules for "Pony" are automatically deleted
+  -- No orphaned schedule records remain
+  ```
+</Accordion>
+
+---
+
+### schedules → venues
+
+```sql
+venue_id uuid not null references public.venues(id) on delete cascade
+```
+
+<Accordion title="Details">
+  - **Parent Table**: `venues`
+  - **Child Table**: `schedules`
+  - **Foreign Key**: `schedules.venue_id` → `venues.id`
+  - **Delete Behavior**: `CASCADE`
+  
+  <Warning>
+    When a venue is deleted, **all associated schedules are automatically deleted**.
+  </Warning>
+  
+  **Example:**
+  ```sql
+  -- If you delete "Río Blanco" venue
+  DELETE FROM venues WHERE name = 'Río Blanco';
+  
+  -- All schedules at "Río Blanco" are automatically deleted
+  ```
+</Accordion>
+
+---
+
+### player_registrations → categories
+
+```sql
+category_id uuid not null references public.categories(id) on delete restrict
+```
+
+<Accordion title="Details">
+  - **Parent Table**: `categories`
+  - **Child Table**: `player_registrations`
+  - **Foreign Key**: `player_registrations.category_id` → `categories.id`
+  - **Delete Behavior**: `RESTRICT`
+  
+  <Note>
+    Categories with existing player registrations **cannot be deleted**. You must first delete or reassign all player registrations.
+  </Note>
+  
+  **Example:**
+  ```sql
+  -- This will FAIL if any players are registered in "Infantil"
+  DELETE FROM categories WHERE name = 'Infantil';
+  -- ERROR: update or delete on table "categories" violates foreign key constraint
+  
+  -- You must first handle the registrations:
+  -- Option 1: Delete registrations
+  DELETE FROM player_registrations WHERE category_id = '<infantil-uuid>';
+  
+  -- Option 2: Reassign to another category
+  UPDATE player_registrations 
+  SET category_id = '<new-category-uuid>'
+  WHERE category_id = '<infantil-uuid>';
+  
+  -- Then you can delete the category
+  DELETE FROM categories WHERE name = 'Infantil';
+  ```
+</Accordion>
+
+---
+
+### player_registrations → venues
+
+```sql
+venue_id uuid not null references public.venues(id) on delete restrict
+```
+
+<Accordion title="Details">
+  - **Parent Table**: `venues`
+  - **Child Table**: `player_registrations`
+  - **Foreign Key**: `player_registrations.venue_id` → `venues.id`
+  - **Delete Behavior**: `RESTRICT`
+  
+  <Note>
+    Venues with existing player registrations **cannot be deleted**. You must first delete or reassign all player registrations.
+  </Note>
+  
+  **Example:**
+  ```sql
+  -- This will FAIL if any players are registered at "Jalapilla"
+  DELETE FROM venues WHERE name = 'Jalapilla';
+  -- ERROR: update or delete on table "venues" violates foreign key constraint
+  
+  -- Handle registrations first (same as categories example above)
+  ```
+</Accordion>
+
+---
+
+## Cascade Behaviors Summary
+
+<Tabs>
+  <Tab title="CASCADE">
+    **Used for**: `schedules` table
+    
+    When a parent record (venue or category) is deleted, child records in `schedules` are **automatically deleted**.
+    
+    **Rationale**: Schedules are tightly coupled to venues and categories. If either parent is removed, the schedules become meaningless and should be cleaned up automatically.
+    
+    | Parent Table | Child Table | Behavior |
+    |--------------|-------------|----------|
+    | venues | schedules | Auto-delete schedules |
+    | categories | schedules | Auto-delete schedules |
+  </Tab>
+  
+  <Tab title="RESTRICT">
+    **Used for**: `player_registrations` table
+    
+    When a parent record (venue or category) has child records in `player_registrations`, deletion is **blocked**.
+    
+    **Rationale**: Player registrations are valuable data that should be preserved. Accidental deletion of venues or categories should not result in loss of player information.
+    
+    | Parent Table | Child Table | Behavior |
+    |--------------|-------------|----------|
+    | venues | player_registrations | Block deletion |
+    | categories | player_registrations | Block deletion |
+  </Tab>
+  
+  <Tab title="Comparison">
+    | Table | venue_id | category_id |
+    |-------|----------|-------------|
+    | schedules | CASCADE | CASCADE |
+    | player_registrations | RESTRICT | RESTRICT |
+    
+    **Key Principle**: 
+    - Operational data (schedules) → CASCADE
+    - Permanent records (registrations) → RESTRICT
+  </Tab>
+</Tabs>
+
+---
+
+## Referential Integrity
+
+The foreign key constraints ensure:
+
+<Accordion title="Data Consistency">
+  1. **No Orphaned Records**: Every `schedules` record must have valid `venue_id` and `category_id`
+  2. **No Invalid References**: Cannot insert a player registration with non-existent venue or category
+  3. **Controlled Deletion**: Prevents accidental data loss through RESTRICT constraints
+  4. **Automatic Cleanup**: Removes obsolete schedules through CASCADE
+</Accordion>
+
+<Accordion title="Insert Validation">
+  ```sql
+  -- ❌ This will FAIL - venue doesn't exist
+  INSERT INTO player_registrations (
+    full_name, birth_date, phone, 
+    venue_id, category_id
+  ) VALUES (
+    'Juan Pérez', '2015-03-15', '555-1234',
+    '00000000-0000-0000-0000-000000000000', -- Invalid UUID
+    '<valid-category-uuid>'
+  );
+  -- ERROR: insert or update violates foreign key constraint
+  
+  -- ✅ This works - both venue and category exist
+  INSERT INTO player_registrations (
+    full_name, birth_date, phone, 
+    venue_id, category_id
+  ) VALUES (
+    'Juan Pérez', '2015-03-15', '555-1234',
+    (SELECT id FROM venues WHERE name = 'Río Blanco'),
+    (SELECT id FROM categories WHERE name = 'Pony')
+  );
+  ```
+</Accordion>
+
+---
+
+## Common Query Patterns
+
+### Join Players with Venues and Categories
+
+```sql
+SELECT 
+  pr.full_name,
+  pr.birth_date,
+  pr.phone,
+  v.name as venue_name,
+  v.place as venue_location,
+  c.name as category_name,
+  c.year_from,
+  c.year_to
+FROM player_registrations pr
+JOIN venues v ON pr.venue_id = v.id
+JOIN categories c ON pr.category_id = c.id
+ORDER BY pr.created_at DESC;
+```
+
+### Get Schedules with Full Details
+
+```sql
+SELECT 
+  v.name as venue_name,
+  c.name as category_name,
+  CASE s.weekday
+    WHEN 1 THEN 'Lunes'
+    WHEN 2 THEN 'Martes'
+    WHEN 3 THEN 'Miércoles'
+    WHEN 4 THEN 'Jueves'
+    WHEN 5 THEN 'Viernes'
+    WHEN 6 THEN 'Sábado'
+    WHEN 7 THEN 'Domingo'
+  END as day_name,
+  s.start_time,
+  s.end_time,
+  s.is_optional,
+  s.note
+FROM schedules s
+JOIN venues v ON s.venue_id = v.id
+JOIN categories c ON s.category_id = c.id
+ORDER BY v.name, c.sort_order, s.weekday, s.start_time;
+```
+
+### Find All Schedules for a Player's Venue and Category
+
+```sql
+SELECT 
+  s.*,
+  CASE s.weekday
+    WHEN 1 THEN 'Lunes'
+    WHEN 2 THEN 'Martes'
+    WHEN 3 THEN 'Miércoles'
+    WHEN 4 THEN 'Jueves'
+    WHEN 5 THEN 'Viernes'
+    WHEN 6 THEN 'Sábado'
+    WHEN 7 THEN 'Domingo'
+  END as day_name
+FROM schedules s
+WHERE s.venue_id = (SELECT venue_id FROM player_registrations WHERE id = '<player-id>')
+  AND s.category_id = (SELECT category_id FROM player_registrations WHERE id = '<player-id>')
+ORDER BY s.weekday, s.start_time;
+```
+
+### Count Registrations by Venue and Category
+
+```sql
+SELECT 
+  v.name as venue,
+  c.name as category,
+  COUNT(pr.id) as registration_count
+FROM venues v
+CROSS JOIN categories c
+LEFT JOIN player_registrations pr 
+  ON pr.venue_id = v.id AND pr.category_id = c.id
+GROUP BY v.name, c.name, c.sort_order
+ORDER BY v.name, c.sort_order;
+```
+
+<Note>
+  These queries leverage the foreign key relationships and indexes for efficient data retrieval.
+</Note>
+
+---
+
+## Best Practices
+
+<Tabs>
+  <Tab title="Always Use JOINs">
+    Always join related tables to get human-readable information:
+    
+    ```sql
+    -- ❌ Don't query just IDs
+    SELECT venue_id, category_id FROM player_registrations;
+    
+    -- ✅ Join to get readable data
+    SELECT 
+      pr.*,
+      v.name as venue_name,
+      c.name as category_name
+    FROM player_registrations pr
+    JOIN venues v ON pr.venue_id = v.id
+    JOIN categories c ON pr.category_id = c.id;
+    ```
+  </Tab>
+  
+  <Tab title="Use Subqueries for Inserts">
+    Use subqueries to ensure valid foreign keys:
+    
+    ```sql
+    -- ✅ Good - ensures IDs exist
+    INSERT INTO player_registrations (..., venue_id, category_id)
+    VALUES (
+      ...,
+      (SELECT id FROM venues WHERE name = 'Río Blanco'),
+      (SELECT id FROM categories WHERE name = 'Pony')
+    );
+    ```
+  </Tab>
+  
+  <Tab title="Handle RESTRICT Properly">
+    Before deleting venues or categories, check for registrations:
+    
+    ```sql
+    -- Check if venue can be deleted
+    SELECT COUNT(*) 
+    FROM player_registrations 
+    WHERE venue_id = '<venue-uuid>';
+    
+    -- If count > 0, handle registrations first
+    -- Then delete the venue
+    ```
+  </Tab>
+  
+  <Tab title="Leverage Indexes">
+    The foreign key columns are indexed for performance:
+    
+    ```sql
+    -- These queries use indexes efficiently
+    WHERE venue_id = '<uuid>'
+    WHERE category_id = '<uuid>'
+    WHERE birth_year = 2015
+    
+    -- Joins on foreign keys are also optimized
+    JOIN venues ON player_registrations.venue_id = venues.id
+    ```
+  </Tab>
+</Tabs>

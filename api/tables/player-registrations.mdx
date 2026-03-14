@@ -1,0 +1,260 @@
+---
+title: "Player Registrations Table"
+description: "Player registration records"
+---
+
+## Overview
+
+The `player_registrations` table stores information about players who have registered for training at specific venues and categories. This is the main table for tracking player data and contact information.
+
+## Schema Definition
+
+<ResponseField name="id" type="uuid" required>
+  Primary key, automatically generated using `gen_random_uuid()`
+</ResponseField>
+
+<ResponseField name="full_name" type="text" required>
+  Full name of the player
+</ResponseField>
+
+<ResponseField name="birth_date" type="date" required>
+  Date of birth of the player
+</ResponseField>
+
+<ResponseField name="birth_year" type="smallint" required>
+  Birth year extracted from `birth_date`, automatically generated and stored
+</ResponseField>
+
+<ResponseField name="phone" type="text" required>
+  Contact phone number for the player or guardian
+</ResponseField>
+
+<ResponseField name="venue_id" type="uuid" required>
+  Foreign key reference to `venues.id`, restrict delete
+</ResponseField>
+
+<ResponseField name="category_id" type="uuid" required>
+  Foreign key reference to `categories.id`, restrict delete
+</ResponseField>
+
+<ResponseField name="created_at" type="timestamptz" required>
+  Timestamp when the registration was created, defaults to `now()`
+</ResponseField>
+
+<Warning>
+  The `birth_year` column is a **GENERATED ALWAYS** column that automatically extracts the year from `birth_date`. You cannot and should not insert or update this column manually. It is automatically computed and stored by the database.
+</Warning>
+
+## Generated Column
+
+The `birth_year` column is defined as:
+
+```sql
+birth_year smallint generated always as (
+  (extract(year from birth_date))::smallint
+) stored
+```
+
+This means:
+- The value is automatically computed from `birth_date`
+- Attempting to insert or update `birth_year` will result in an error
+- The value is physically stored in the table for efficient querying
+
+## Foreign Key Relationships
+
+```sql
+venue_id uuid not null references public.venues(id) on delete restrict
+category_id uuid not null references public.categories(id) on delete restrict
+```
+
+Both foreign keys use `on delete restrict`, meaning:
+- You cannot delete a venue if there are player registrations associated with it
+- You cannot delete a category if there are player registrations associated with it
+- This prevents accidental data loss
+
+## Indexes
+
+```sql
+create index idx_player_reg_birth_year on public.player_registrations(birth_year);
+create index idx_player_reg_venue on public.player_registrations(venue_id);
+create index idx_player_reg_category on public.player_registrations(category_id);
+```
+
+These indexes optimize queries filtering by birth year, venue, or category.
+
+## TypeScript Interface
+
+```typescript
+interface PlayerRegistration {
+  id: string;
+  full_name: string;
+  birth_date: string; // ISO date format (YYYY-MM-DD)
+  birth_year: number; // Generated, read-only
+  phone: string;
+  venue_id: string;
+  category_id: string;
+  created_at: string;
+}
+
+interface PlayerRegistrationWithRelations extends PlayerRegistration {
+  venue: {
+    id: string;
+    name: string;
+    place: string;
+  };
+  category: {
+    id: string;
+    name: string;
+    year_from: number;
+    year_to: number;
+  };
+}
+
+// Type for inserting (excludes generated fields)
+interface PlayerRegistrationInsert {
+  full_name: string;
+  birth_date: string;
+  phone: string;
+  venue_id: string;
+  category_id: string;
+}
+```
+
+## Usage Examples
+
+### Fetch All Registrations with Relations
+
+```typescript
+const { data: registrations, error } = await supabase
+  .from('player_registrations')
+  .select(`
+    *,
+    venue:venues(id, name, place),
+    category:categories(id, name, year_from, year_to)
+  `)
+  .order('created_at', { ascending: false });
+```
+
+### Create a New Registration
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .insert({
+    full_name: 'Juan Pérez',
+    birth_date: '2019-05-15',
+    phone: '+52 123 456 7890',
+    venue_id: 'uuid-of-venue',
+    category_id: 'uuid-of-category'
+    // DO NOT include birth_year - it's auto-generated!
+  })
+  .select()
+  .single();
+```
+
+<Warning>
+  Never include `birth_year` in insert or update operations. The database will automatically compute it from `birth_date`.
+</Warning>
+
+### Search by Name or Phone
+
+```typescript
+const searchTerm = 'Juan';
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select(`
+    *,
+    venue:venues(name),
+    category:categories(name)
+  `)
+  .or(`full_name.ilike.%${searchTerm}%,phone.ilike.%${searchTerm}%`);
+```
+
+### Filter by Venue
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select(`
+    *,
+    category:categories(name)
+  `)
+  .eq('venue_id', venueId)
+  .order('full_name');
+```
+
+### Filter by Category
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select(`
+    *,
+    venue:venues(name, place)
+  `)
+  .eq('category_id', categoryId)
+  .order('full_name');
+```
+
+### Filter by Birth Year
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select('*')
+  .eq('birth_year', 2019)
+  .order('full_name');
+```
+
+### Get Recent Registrations (Last 30 Days)
+
+```typescript
+const thirtyDaysAgo = new Date();
+thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select(`
+    *,
+    venue:venues(name),
+    category:categories(name)
+  `)
+  .gte('created_at', thirtyDaysAgo.toISOString())
+  .order('created_at', { ascending: false });
+```
+
+### Count Registrations by Venue
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .select('venue_id, venue:venues(name)', { count: 'exact' })
+  .order('venue_id');
+```
+
+### Update a Registration
+
+```typescript
+const { data, error } = await supabase
+  .from('player_registrations')
+  .update({
+    phone: '+52 987 654 3210',
+    venue_id: 'new-venue-uuid'
+  })
+  .eq('id', registrationId)
+  .select()
+  .single();
+```
+
+### Delete a Registration
+
+```typescript
+const { error } = await supabase
+  .from('player_registrations')
+  .delete()
+  .eq('id', registrationId);
+```
+
+<Note>
+  When querying player registrations, always join with `venues` and `categories` tables to get complete information about the player's selected venue and category.
+</Note>

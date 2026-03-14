@@ -1,0 +1,171 @@
+---
+title: "Categories Table"
+description: "Age-based player categories"
+---
+
+## Overview
+
+The `categories` table defines age-based player categories using birth year ranges. Each category has a unique name and determines which players can participate based on their birth year.
+
+## Schema Definition
+
+<ResponseField name="id" type="uuid" required>
+  Primary key, automatically generated using `gen_random_uuid()`
+</ResponseField>
+
+<ResponseField name="name" type="text" required>
+  Unique name of the category (e.g., "Dientes de Leche", "Chupón", "Biberón")
+</ResponseField>
+
+<ResponseField name="year_from" type="int" required>
+  Starting birth year for this category (inclusive)
+</ResponseField>
+
+<ResponseField name="year_to" type="int" required>
+  Ending birth year for this category (inclusive)
+</ResponseField>
+
+<ResponseField name="sort_order" type="int" required>
+  Display order for the category, defaults to 0
+</ResponseField>
+
+<ResponseField name="created_at" type="timestamptz" required>
+  Timestamp when the category was created, defaults to `now()`
+</ResponseField>
+
+<ResponseField name="updated_at" type="timestamptz" required>
+  Timestamp when the category was last updated, automatically maintained by trigger
+</ResponseField>
+
+## Constraints
+
+### Unique Constraint
+```sql
+constraint name unique
+```
+
+Category names must be unique.
+
+### Year Range Check
+```sql
+constraint categories_year_range check (year_from <= year_to)
+```
+
+Ensures that the starting year is not greater than the ending year.
+
+### Year Limits Check
+```sql
+constraint categories_year_limits check (
+  year_from between 1900 and (extract(year from now())::int + 1)
+  and year_to between 1900 and (extract(year from now())::int + 1)
+)
+```
+
+Validates that year values are between 1900 and next year.
+
+## Available Categories
+
+The system includes these predefined categories:
+
+| Category | Birth Years | Sort Order |
+|----------|-------------|------------|
+| Dientes de Leche | 2020-2021 | 1 |
+| Chupón | 2018-2019 | 2 |
+| Biberón | 2016-2017 | 3 |
+| Pony | 2014-2015 | 4 |
+| Infantil | 2012-2013 | 5 |
+| Intermedia | 2010-2011 | 6 |
+| Juvenil | 2008-2009 | 7 |
+
+## Triggers
+
+The `categories_set_updated_at` trigger automatically updates the `updated_at` column:
+
+```sql
+create trigger categories_set_updated_at
+before update on public.categories
+for each row execute function public.set_updated_at();
+```
+
+## TypeScript Interface
+
+```typescript
+interface Category {
+  id: string;
+  name: string;
+  year_from: number;
+  year_to: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+```
+
+## Usage Examples
+
+### Fetch All Categories
+
+```typescript
+const { data: categories, error } = await supabase
+  .from('categories')
+  .select('*')
+  .order('sort_order');
+```
+
+### Find Category for Birth Year
+
+```typescript
+const birthYear = 2019;
+const { data: category, error } = await supabase
+  .from('categories')
+  .select('*')
+  .lte('year_from', birthYear)
+  .gte('year_to', birthYear)
+  .single();
+```
+
+### Create a New Category
+
+```typescript
+const { data, error } = await supabase
+  .from('categories')
+  .insert({
+    name: 'Nueva Categoría',
+    year_from: 2022,
+    year_to: 2023,
+    sort_order: 8
+  })
+  .select()
+  .single();
+```
+
+### Update a Category
+
+```typescript
+const { data, error } = await supabase
+  .from('categories')
+  .update({
+    year_from: 2021,
+    year_to: 2022
+  })
+  .eq('id', categoryId)
+  .select()
+  .single();
+```
+
+<Note>
+  When updating categories, ensure the year range remains valid according to the check constraints.
+</Note>
+
+### Delete a Category
+
+```typescript
+const { error } = await supabase
+  .from('categories')
+  .delete()
+  .eq('id', categoryId);
+```
+
+<Warning>
+  Deleting a category will cascade delete all related schedules. Player registrations reference categories with `on delete restrict`, so you cannot delete a category if there are player registrations associated with it.
+</Warning>

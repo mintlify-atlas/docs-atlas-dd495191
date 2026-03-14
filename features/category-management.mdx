@@ -1,0 +1,378 @@
+---
+title: Category Management
+description: Age-based category system with year ranges for automatic player classification
+icon: tags
+---
+
+## Overview
+
+The Category Management system in Toluca Altas Montañas uses age-based categories to automatically classify players based on their birth year. Each category has a defined year range, sort order, and unique name.
+
+<Note>
+  Categories are currently managed through the database. A full CRUD interface is planned for the admin dashboard.
+</Note>
+
+## Category Model
+
+Categories are stored in the `categories` table:
+
+```typescript
+type Category = {
+  id: string;              // UUID primary key
+  name: string;            // Unique category name
+  year_from: number;       // Start year of range
+  year_to: number;         // End year of range
+  sort_order: number | null; // Display order
+};
+```
+
+### Database Schema
+
+```sql
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  year_from int not null,
+  year_to int not null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint categories_year_range check (year_from <= year_to),
+  constraint categories_year_limits check (
+    year_from between 1900 and (extract(year from now())::int + 1)
+    and year_to between 1900 and (extract(year from now())::int + 1)
+  )
+);
+```
+
+## Standard Categories
+
+Toluca Altas Montañas uses seven age-based categories:
+
+<Tabs>
+  <Tab title="Categories List">
+    | Category | Year Range | Sort Order | Age Range (approx) |
+    |----------|------------|------------|--------------------|
+    | Dientes de Leche | 2020-2021 | 1 | 3-4 years |
+    | Chupón | 2018-2019 | 2 | 5-6 years |
+    | Biberón | 2016-2017 | 3 | 7-8 years |
+    | Pony | 2014-2015 | 4 | 9-10 years |
+    | Infantil | 2012-2013 | 5 | 11-12 years |
+    | Intermedia | 2010-2011 | 6 | 13-14 years |
+    | Juvenil | 2008-2009 | 7 | 15-16 years |
+  </Tab>
+  
+  <Tab title="SQL Seed Data">
+    ```sql
+    insert into public.categories (name, year_from, year_to, sort_order)
+    values
+      ('Dientes de Leche', 2020, 2021, 1),
+      ('Chupón', 2018, 2019, 2),
+      ('Biberón', 2016, 2017, 3),
+      ('Pony', 2014, 2015, 4),
+      ('Infantil', 2012, 2013, 5),
+      ('Intermedia', 2010, 2011, 6),
+      ('Juvenil', 2008, 2009, 7)
+    on conflict (name) do update
+    set year_from = excluded.year_from,
+        year_to = excluded.year_to,
+        sort_order = excluded.sort_order;
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  **Year Range Updates**: When updating category year ranges, ensure there are no gaps or overlaps that could prevent players from being assigned to a category.
+</Warning>
+
+## Category Assignment
+
+Players are automatically assigned to categories during registration based on their birth year:
+
+### Assignment Algorithm
+
+```typescript
+function findCategory(birthYear: number, cats: Category[]) {
+  return cats.find((c) => {
+    const min = Math.min(c.year_from, c.year_to);
+    const max = Math.max(c.year_from, c.year_to);
+    return birthYear >= min && birthYear <= max;
+  });
+}
+```
+
+<Accordion title="Example Assignments">
+  Given a birth date, the system extracts the year and finds the matching category:
+  
+  - **Birth Date**: 2020-05-15 → **Birth Year**: 2020 → **Category**: Dientes de Leche
+  - **Birth Date**: 2015-08-22 → **Birth Year**: 2015 → **Category**: Pony
+  - **Birth Date**: 2010-12-01 → **Birth Year**: 2010 → **Category**: Intermedia
+  - **Birth Date**: 2007-03-10 → **Birth Year**: 2007 → **Category**: None (outside ranges)
+</Accordion>
+
+## Category Features
+
+### 1. Unique Names
+
+<CardGroup cols={2}>
+  <Card title="Constraint" icon="shield">
+    Category names must be unique across the system
+  </Card>
+  
+  <Card title="Use Case" icon="search">
+    Enables reliable filtering and searching by category name
+  </Card>
+</CardGroup>
+
+### 2. Year Range Validation
+
+```sql
+constraint categories_year_range check (year_from <= year_to)
+```
+
+The database enforces that `year_from` must be less than or equal to `year_to`.
+
+### 3. Year Limits
+
+```sql
+constraint categories_year_limits check (
+  year_from between 1900 and (extract(year from now())::int + 1)
+  and year_to between 1900 and (extract(year from now())::int + 1)
+)
+```
+
+Years must be reasonable values:
+- Minimum: 1900
+- Maximum: Current year + 1
+
+<Note>
+  The maximum year can include the upcoming year to allow pre-registration for players who will age into a category.
+</Note>
+
+### 4. Sort Order
+
+Categories have a `sort_order` field that determines their display sequence:
+
+```typescript
+supabase
+  .from("categories")
+  .select("*")
+  .order("sort_order", { ascending: true });
+```
+
+<Tabs>
+  <Tab title="Display Order">
+    Categories are typically displayed from youngest to oldest:
+    1. Dientes de Leche (youngest)
+    2. Chupón
+    3. Biberón
+    4. Pony
+    5. Infantil
+    6. Intermedia
+    7. Juvenil (oldest)
+  </Tab>
+  
+  <Tab title="Use Cases">
+    - Landing page training section
+    - Admin dashboard filters
+    - Registration form display
+    - Schedule management forms
+  </Tab>
+</Tabs>
+
+## Database Relationships
+
+Categories are referenced by:
+
+### Player Registrations
+
+```sql
+player_registrations.category_id → categories.id (ON DELETE RESTRICT)
+```
+
+<Warning>
+  Categories with existing player registrations **cannot be deleted** due to the `RESTRICT` constraint.
+</Warning>
+
+### Schedules
+
+```sql
+schedules.category_id → categories.id (ON DELETE CASCADE)
+```
+
+<Note>
+  When a category is deleted, all associated schedules are automatically removed.
+</Note>
+
+## Automatic Birth Year Column
+
+The `player_registrations` table includes a generated column for birth year:
+
+```sql
+create table public.player_registrations (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  birth_date date not null,
+  birth_year smallint generated always as ((extract(year from birth_date))::smallint) stored,
+  phone text not null,
+  venue_id uuid not null references public.venues(id) on delete restrict,
+  category_id uuid not null references public.categories(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+```
+
+<Warning>
+  **Do Not Insert `birth_year`**: This column is automatically calculated from `birth_date`. Attempting to insert a value will cause an error.
+</Warning>
+
+## Category Usage in Forms
+
+### Registration Form
+
+The player registration form displays the matched category:
+
+```tsx
+<div className="rounded-2xl border border-white/10 bg-black/25 p-4">
+  <p className="text-xs font-extrabold tracking-widest text-white/70">
+    CATEGORÍA DETECTADA
+  </p>
+  <p className="mt-2 text-lg font-extrabold text-white">
+    {birthYear
+      ? category
+        ? category.name
+        : "No encontrada"
+      : "Selecciona tu fecha"}
+  </p>
+  <p className="mt-1 text-sm text-white/70">
+    {birthYear ? `Año: ${birthYear}` : "—"}
+  </p>
+</div>
+```
+
+### Training Section
+
+Categories are displayed with their schedules on the landing page:
+
+```tsx
+<h3 className="text-xl sm:text-2xl font-extrabold text-white">
+  {cat.name}
+</h3>
+<p className="mt-1 text-sm text-white/75 font-semibold">
+  {cat.year_from} / {cat.year_to}
+</p>
+```
+
+## Admin Dashboard Integration
+
+Categories appear in various admin interfaces:
+
+### Filter Dropdown
+
+```typescript
+const categorias = ["Todas", ...Array.from(catsSet).sort()];
+
+<select value={catSel} onChange={(e) => setCatSel(e.target.value)}>
+  {categorias.map((c) => (
+    <option key={c} value={c}>
+      {c}
+    </option>
+  ))}
+</select>
+```
+
+### Category Badge
+
+```tsx
+<span className="inline-flex items-center rounded-full px-3 py-1 text-xs font-extrabold bg-[#D50032] text-white shadow-[0_12px_24px_rgba(213,0,50,.14)]">
+  {category.name}
+</span>
+```
+
+## Updating Categories
+
+To update category year ranges (via SQL):
+
+```sql
+update public.categories
+set year_from = 2021,
+    year_to = 2022
+where name = 'Dientes de Leche';
+```
+
+<Accordion title="Batch Update Example">
+  When a new season starts, you might shift all categories:
+  
+  ```sql
+  begin;
+  
+  update public.categories set year_from = 2021, year_to = 2022 where name = 'Dientes de Leche';
+  update public.categories set year_from = 2019, year_to = 2020 where name = 'Chupón';
+  update public.categories set year_from = 2017, year_to = 2018 where name = 'Biberón';
+  update public.categories set year_from = 2015, year_to = 2016 where name = 'Pony';
+  update public.categories set year_from = 2013, year_to = 2014 where name = 'Infantil';
+  update public.categories set year_from = 2011, year_to = 2012 where name = 'Intermedia';
+  update public.categories set year_from = 2009, year_to = 2010 where name = 'Juvenil';
+  
+  commit;
+  ```
+</Accordion>
+
+## Category Images
+
+The landing page uses category-specific background images:
+
+```typescript
+const categoryBg: Record<string, string> = {
+  "Dientes de Leche": "/img/categories/dientes.jpg",
+  Chupón: "/img/categories/chupon.jpg",
+  Biberón: "/img/categories/biberon.jpg",
+  Pony: "/img/categories/pony.jpg",
+  Infantil: "/img/categories/infantil.jpg",
+  Intermedia: "/img/categories/intermedia.jpg",
+  Juvenil: "/img/categories/juvenil.jpg",
+};
+
+const fallbackBg = "/img/categories/training.jpg";
+```
+
+<Note>
+  When adding new categories, remember to add corresponding background images to `/public/img/categories/`.
+</Note>
+
+## Future Enhancements
+
+Planned features for category management:
+
+<CardGroup cols={2}>
+  <Card title="Admin UI" icon="settings">
+    Full CRUD interface in admin dashboard for managing categories
+  </Card>
+  
+  <Card title="Validation" icon="shield">
+    Prevent creation of overlapping or conflicting year ranges
+  </Card>
+  
+  <Card title="Migration Tool" icon="refresh-cw">
+    Bulk update tool for season transitions
+  </Card>
+  
+  <Card title="Analytics" icon="bar-chart">
+    Category distribution reports and insights
+  </Card>
+</CardGroup>
+
+## Related Pages
+
+<CardGroup cols={3}>
+  <Card title="Player Registration" icon="user-plus" href="/features/player-registration">
+    Automatic category detection during registration
+  </Card>
+  
+  <Card title="Admin Dashboard" icon="layout-dashboard" href="/features/admin-dashboard">
+    Filter and view by category
+  </Card>
+  
+  <Card title="Schedule Management" icon="calendar" href="/features/schedule-management">
+    Configure schedules per category
+  </Card>
+</CardGroup>

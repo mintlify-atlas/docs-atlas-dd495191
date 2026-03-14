@@ -1,0 +1,277 @@
+---
+title: "Database Schema"
+description: "PostgreSQL schema and table structures for Toluca Altas Montañas"
+---
+
+## Overview
+
+The Toluca Altas Montañas database uses **PostgreSQL** (via Supabase) with a well-structured relational model designed to manage:
+
+- **Venues** (sedes) - Training locations
+- **Categories** (categorías) - Age-based player groups
+- **Schedules** (horarios) - Training times by venue and category
+- **Player Registrations** - Player sign-ups and information
+
+The schema includes automatic timestamp management, data validation constraints, and referential integrity through foreign keys.
+
+---
+
+## Tables
+
+### venues
+
+Stores training venue information with location details.
+
+```sql
+create table public.venues (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  place text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint venues_unique unique (name, place)
+);
+```
+
+<Accordion title="Field Descriptions">
+  - **id**: UUID primary key, auto-generated
+  - **name**: Venue name (e.g., "Río Blanco")
+  - **place**: Full location description (e.g., "Río Blanco, Veracruz - Estadio 7 de Enero")
+  - **created_at**: Timestamp when record was created
+  - **updated_at**: Timestamp of last update (auto-managed by trigger)
+</Accordion>
+
+<Note>
+  The `venues_unique` constraint ensures no duplicate venue name/place combinations.
+</Note>
+
+---
+
+### categories
+
+Defines age-based player categories with year ranges.
+
+```sql
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  year_from int not null,
+  year_to int not null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint categories_year_range check (year_from <= year_to),
+  constraint categories_year_limits check (
+    year_from between 1900 and (extract(year from now())::int + 1)
+    and year_to between 1900 and (extract(year from now())::int + 1)
+  )
+);
+```
+
+<Accordion title="Field Descriptions">
+  - **id**: UUID primary key, auto-generated
+  - **name**: Category name (e.g., "Dientes de Leche", "Pony", "Juvenil") - unique
+  - **year_from**: Start birth year for category eligibility
+  - **year_to**: End birth year for category eligibility
+  - **sort_order**: Display order for categories (lower numbers first)
+  - **created_at**: Timestamp when record was created
+  - **updated_at**: Timestamp of last update (auto-managed by trigger)
+</Accordion>
+
+<Tabs>
+  <Tab title="Constraints">
+    - **categories_year_range**: Ensures `year_from <= year_to`
+    - **categories_year_limits**: Validates years are between 1900 and next year
+    - **name unique**: Prevents duplicate category names
+  </Tab>
+  <Tab title="Example Categories">
+    | Category | Birth Years | Sort Order |
+    |----------|-------------|------------|
+    | Dientes de Leche | 2020-2021 | 1 |
+    | Chupón | 2018-2019 | 2 |
+    | Biberón | 2016-2017 | 3 |
+    | Pony | 2014-2015 | 4 |
+    | Infantil | 2012-2013 | 5 |
+    | Intermedia | 2010-2011 | 6 |
+    | Juvenil | 2008-2009 | 7 |
+  </Tab>
+</Tabs>
+
+---
+
+### schedules
+
+Defines training schedules for each category at each venue.
+
+```sql
+create table public.schedules (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.categories(id) on delete cascade,
+  venue_id uuid not null references public.venues(id) on delete cascade,
+  weekday smallint not null, -- 1=Lunes ... 7=Domingo
+  start_time time not null,
+  end_time time not null,
+  is_optional boolean not null default false,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint schedules_weekday_valid check (weekday between 1 and 7),
+  constraint schedules_time_valid check (start_time < end_time),
+  constraint schedules_unique unique (category_id, venue_id, weekday, start_time, end_time)
+);
+```
+
+<Accordion title="Field Descriptions">
+  - **id**: UUID primary key, auto-generated
+  - **category_id**: Foreign key to categories table
+  - **venue_id**: Foreign key to venues table
+  - **weekday**: Day of week (1=Monday, 7=Sunday)
+  - **start_time**: Training start time
+  - **end_time**: Training end time
+  - **is_optional**: Whether this schedule is optional/flexible
+  - **note**: Additional notes about the schedule
+  - **created_at**: Timestamp when record was created
+  - **updated_at**: Timestamp of last update (auto-managed by trigger)
+</Accordion>
+
+<Tabs>
+  <Tab title="Constraints">
+    - **schedules_weekday_valid**: Ensures weekday is between 1 and 7
+    - **schedules_time_valid**: Ensures start_time is before end_time
+    - **schedules_unique**: Prevents duplicate schedules for same category/venue/day/time
+  </Tab>
+  <Tab title="Foreign Keys">
+    - **category_id** → `categories.id` (CASCADE on delete)
+    - **venue_id** → `venues.id` (CASCADE on delete)
+  </Tab>
+</Tabs>
+
+---
+
+### player_registrations
+
+Stores player registration information from the landing page.
+
+```sql
+create table public.player_registrations (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  birth_date date not null,
+  birth_year smallint generated always as ((extract(year from birth_date))::smallint) stored,
+  phone text not null,
+  venue_id uuid not null references public.venues(id) on delete restrict,
+  category_id uuid not null references public.categories(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+```
+
+<Accordion title="Field Descriptions">
+  - **id**: UUID primary key, auto-generated
+  - **full_name**: Player's full name
+  - **birth_date**: Player's date of birth
+  - **birth_year**: Extracted year from birth_date (GENERATED ALWAYS - read-only)
+  - **phone**: Contact phone number
+  - **venue_id**: Foreign key to selected venue
+  - **category_id**: Foreign key to selected category
+  - **created_at**: Timestamp when registration was submitted
+</Accordion>
+
+<Warning>
+  The `birth_year` column is **GENERATED ALWAYS** - it cannot be inserted or updated manually. It is automatically calculated from `birth_date`.
+  
+  ```sql
+  -- ❌ INCORRECT - This will fail
+  INSERT INTO player_registrations (full_name, birth_date, birth_year, ...)
+  
+  -- ✅ CORRECT - Omit birth_year
+  INSERT INTO player_registrations (full_name, birth_date, phone, ...)
+  ```
+</Warning>
+
+<Tabs>
+  <Tab title="Foreign Keys">
+    - **venue_id** → `venues.id` (RESTRICT on delete)
+    - **category_id** → `categories.id` (RESTRICT on delete)
+    
+    <Note>
+      RESTRICT prevents deletion of venues/categories that have player registrations.
+    </Note>
+  </Tab>
+  <Tab title="Generated Column">
+    The `birth_year` column uses PostgreSQL's `GENERATED ALWAYS` feature:
+    
+    ```sql
+    birth_year smallint generated always as 
+      ((extract(year from birth_date))::smallint) stored
+    ```
+    
+    This automatically extracts the year from `birth_date` and stores it for efficient querying and filtering.
+  </Tab>
+</Tabs>
+
+---
+
+## Indexes
+
+### schedules Indexes
+
+```sql
+create index schedules_by_category on public.schedules(category_id);
+create index schedules_by_venue on public.schedules(venue_id);
+```
+
+Optimizes queries filtering schedules by category or venue.
+
+### player_registrations Indexes
+
+```sql
+create index if not exists idx_player_reg_birth_year on public.player_registrations(birth_year);
+create index if not exists idx_player_reg_venue on public.player_registrations(venue_id);
+create index if not exists idx_player_reg_category on public.player_registrations(category_id);
+```
+
+Optimizes:
+- Filtering by birth year (category eligibility)
+- Filtering by venue
+- Filtering by category
+- Join operations with venues and categories tables
+
+---
+
+## Triggers
+
+All tables with `updated_at` columns use a trigger to automatically update the timestamp on modifications.
+
+```sql
+create trigger venues_set_updated_at
+before update on public.venues
+for each row execute function public.set_updated_at();
+
+create trigger categories_set_updated_at
+before update on public.categories
+for each row execute function public.set_updated_at();
+
+create trigger schedules_set_updated_at
+before update on public.schedules
+for each row execute function public.set_updated_at();
+```
+
+<Accordion title="Trigger Function">
+  ```sql
+  create or replace function public.set_updated_at()
+  returns trigger
+  language plpgsql
+  as $$
+  begin
+  new.updated_at = now();
+  return new;
+  end;
+  $$;
+  ```
+  
+  This function is called automatically before any UPDATE operation on tables with triggers.
+</Accordion>
+
+<Note>
+  The `player_registrations` table does not have an `updated_at` field or trigger, as registrations are considered immutable records.
+</Note>

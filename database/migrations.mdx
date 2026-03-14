@@ -1,0 +1,432 @@
+---
+title: "Migrations"
+description: "Database migration scripts and setup for Toluca Altas Montañas"
+---
+
+## Overview
+
+This guide covers the complete database setup process including:
+
+- Schema creation with all tables and constraints
+- Trigger function for automatic timestamp updates
+- Initial seed data for venues, categories, and schedules
+
+<Warning>
+  The schema script includes `DROP TABLE` commands that will delete existing data. Use with caution in production environments.
+</Warning>
+
+---
+
+## Running Migrations
+
+<Steps>
+  <Step title="Access Supabase SQL Editor">
+    1. Log in to your Supabase project
+    2. Navigate to **SQL Editor** in the left sidebar
+    3. Click **New Query**
+  </Step>
+  
+  <Step title="Run Schema Migration">
+    Copy and paste the [complete schema SQL](#schema-migration) below and click **Run**.
+    
+    This will create:
+    - `set_updated_at()` function
+    - All four tables with constraints
+    - Triggers for automatic timestamp updates
+    - Indexes for query optimization
+  </Step>
+  
+  <Step title="Run Seed Data">
+    Copy and paste the [seed data SQL](#seed-data) below and click **Run**.
+    
+    This will populate:
+    - 2 initial venues (Río Blanco, Jalapilla)
+    - 7 age-based categories
+    - Training schedules for each venue
+  </Step>
+  
+  <Step title="Verify Tables">
+    Check that all tables exist:
+    
+    ```sql
+    SELECT table_name 
+    FROM information_schema.tables 
+    WHERE table_schema = 'public'
+    ORDER BY table_name;
+    ```
+    
+    You should see:
+    - `categories`
+    - `player_registrations`
+    - `schedules`
+    - `venues`
+  </Step>
+</Steps>
+
+---
+
+## Schema Migration
+
+Complete schema creation script with all tables, constraints, triggers, and indexes.
+
+```sql
+begin;
+
+-- 0) BORRAR SI YA EXISTE (OJO: elimina datos)
+drop table if exists public.player_registrations cascade;
+drop table if exists public.schedules cascade;
+drop table if exists public.categories cascade;
+drop table if exists public.venues cascade;
+
+-- 1) FUNCIÓN + TRIGGERS para updated_at
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+new.updated_at = now();
+return new;
+end;
+
+$$
+;
+
+-- 2) SEDES
+create table public.venues (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  place text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint venues_unique unique (name, place)
+);
+
+create trigger venues_set_updated_at
+before update on public.venues
+for each row execute function public.set_updated_at();
+
+-- 3) CATEGORÍAS
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  year_from int not null,
+  year_to int not null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint categories_year_range check (year_from <= year_to),
+  constraint categories_year_limits check (
+    year_from between 1900 and (extract(year from now())::int + 1)
+    and year_to between 1900 and (extract(year from now())::int + 1)
+  )
+);
+
+create trigger categories_set_updated_at
+before update on public.categories
+for each row execute function public.set_updated_at();
+
+-- 4) HORARIOS
+create table public.schedules (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.categories(id) on delete cascade,
+  venue_id uuid not null references public.venues(id) on delete cascade,
+  weekday smallint not null, -- 1=Lunes ... 7=Domingo
+  start_time time not null,
+  end_time time not null,
+  is_optional boolean not null default false,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint schedules_weekday_valid check (weekday between 1 and 7),
+  constraint schedules_time_valid check (start_time < end_time),
+  constraint schedules_unique unique (category_id, venue_id, weekday, start_time, end_time)
+);
+
+create trigger schedules_set_updated_at
+before update on public.schedules
+for each row execute function public.set_updated_at();
+
+create index schedules_by_category on public.schedules(category_id);
+create index schedules_by_venue on public.schedules(venue_id);
+
+-- 5) REGISTROS
+create table public.player_registrations (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  birth_date date not null,
+  birth_year smallint generated always as ((extract(year from birth_date))::smallint) stored,
+  phone text not null,
+  venue_id uuid not null references public.venues(id) on delete restrict,
+  category_id uuid not null references public.categories(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_player_reg_birth_year on public.player_registrations(birth_year);
+create index if not exists idx_player_reg_venue on public.player_registrations(venue_id);
+create index if not exists idx_player_reg_category on public.player_registrations(category_id);
+
+commit;
+```
+
+<Accordion title="What This Script Does">
+  <Tabs>
+    <Tab title="Cleanup">
+      Drops existing tables in the correct order (respecting foreign key dependencies):
+      1. `player_registrations` (depends on venues & categories)
+      2. `schedules` (depends on venues & categories)
+      3. `categories`
+      4. `venues`
+    </Tab>
+    
+    <Tab title="Function">
+      Creates the `set_updated_at()` function that automatically updates `updated_at` timestamps when records are modified.
+    </Tab>
+    
+    <Tab title="Tables">
+      Creates all four tables with:
+      - UUID primary keys
+      - Appropriate data types
+      - NOT NULL constraints
+      - CHECK constraints for validation
+      - UNIQUE constraints to prevent duplicates
+      - Foreign key relationships
+      - Default values
+      - Generated columns (birth_year)
+    </Tab>
+    
+    <Tab title="Triggers">
+      Attaches `updated_at` triggers to:
+      - `venues`
+      - `categories`
+      - `schedules`
+      
+      (Note: `player_registrations` has no `updated_at` field)
+    </Tab>
+    
+    <Tab title="Indexes">
+      Creates indexes for optimized queries on:
+      - `schedules`: category_id, venue_id
+      - `player_registrations`: birth_year, venue_id, category_id
+    </Tab>
+  </Tabs>
+</Accordion>
+
+---
+
+## Seed Data
+
+Initial data for venues, categories, and schedules.
+
+```sql
+begin;
+
+-- SEDES
+insert into public.venues (name, place)
+values
+  ('Río Blanco', 'Río Blanco, Veracruz - Estadio 7 de Enero'),
+  ('Jalapilla', 'Jalapilla, Veracruz - Campo Jalapilla')
+on conflict (name, place) do nothing;
+
+-- CATEGORÍAS (corregidas)
+insert into public.categories (name, year_from, year_to, sort_order)
+values
+  ('Dientes de Leche', 2020, 2021, 1),
+  ('Chupón', 2018, 2019, 2),
+  ('Biberón', 2016, 2017, 3),
+  ('Pony', 2014, 2015, 4),
+  ('Infantil', 2012, 2013, 5),
+  ('Intermedia', 2010, 2011, 6),
+  ('Juvenil', 2008, 2009, 7)
+on conflict (name) do update
+set year_from = excluded.year_from,
+    year_to = excluded.year_to,
+    sort_order = excluded.sort_order;
+
+-- HORARIOS
+insert into public.schedules (category_id, venue_id, weekday, start_time, end_time, is_optional, note)
+select
+  c.id,
+  v.id,
+  s.weekday,
+  s.start_time,
+  s.end_time,
+  false,
+  null
+from public.categories c
+join public.venues v on v.name in ('Río Blanco', 'Jalapilla')
+join (
+  values
+    ('Río Blanco'::text, 1::smallint, '16:00'::time, '18:00'::time),
+    ('Río Blanco'::text, 2::smallint, '16:30'::time, '18:00'::time),
+    ('Río Blanco'::text, 3::smallint, '16:00'::time, '18:00'::time),
+    ('Jalapilla'::text, 2::smallint, '16:00'::time, '18:00'::time),
+    ('Jalapilla'::text, 3::smallint, '16:30'::time, '18:00'::time),
+    ('Jalapilla'::text, 4::smallint, '16:00'::time, '18:00'::time)
+) as s(venue_name, weekday, weekday, start_time, end_time)
+  on s.venue_name = v.name
+on conflict (category_id, venue_id, weekday, start_time, end_time) do nothing;
+
+commit;
+```
+
+<Accordion title="Seed Data Details">
+  <Tabs>
+    <Tab title="Venues">
+      Creates 2 training venues:
+      
+      | Name | Location |
+      |------|----------|
+      | Río Blanco | Río Blanco, Veracruz - Estadio 7 de Enero |
+      | Jalapilla | Jalapilla, Veracruz - Campo Jalapilla |
+      
+      Uses `ON CONFLICT DO NOTHING` to safely re-run the script.
+    </Tab>
+    
+    <Tab title="Categories">
+      Creates 7 age-based categories:
+      
+      | Category | Birth Years | Sort |
+      |----------|-------------|------|
+      | Dientes de Leche | 2020-2021 | 1 |
+      | Chupón | 2018-2019 | 2 |
+      | Biberón | 2016-2017 | 3 |
+      | Pony | 2014-2015 | 4 |
+      | Infantil | 2012-2013 | 5 |
+      | Intermedia | 2010-2011 | 6 |
+      | Juvenil | 2008-2009 | 7 |
+      
+      Uses `ON CONFLICT DO UPDATE` to update year ranges if categories already exist.
+    </Tab>
+    
+    <Tab title="Schedules">
+      Creates training schedules for each venue:
+      
+      **Río Blanco:**
+      - Monday (1): 16:00-18:00
+      - Tuesday (2): 16:30-18:00
+      - Wednesday (3): 16:00-18:00
+      
+      **Jalapilla:**
+      - Tuesday (2): 16:00-18:00
+      - Wednesday (3): 16:30-18:00
+      - Thursday (4): 16:00-18:00
+      
+      Schedules are created for ALL categories at both venues using a cross-join pattern.
+    </Tab>
+  </Tabs>
+</Accordion>
+
+<Note>
+  The seed data uses `ON CONFLICT` clauses to make the scripts idempotent (safe to run multiple times).
+</Note>
+
+---
+
+## Trigger Function Details
+
+The `set_updated_at()` function automatically manages timestamp updates:
+
+```sql
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+new.updated_at = now();
+return new;
+end;
+$$;
+```
+
+<Tabs>
+  <Tab title="How It Works">
+    1. Function is defined as a `TRIGGER` type
+    2. Uses PL/pgSQL language
+    3. Sets `new.updated_at` to current timestamp
+    4. Returns the modified row
+    5. Executes automatically before every UPDATE
+  </Tab>
+  
+  <Tab title="Attached To">
+    This function is used by triggers on:
+    
+    - `venues_set_updated_at`
+    - `categories_set_updated_at`
+    - `schedules_set_updated_at`
+    
+    Each trigger fires `BEFORE UPDATE FOR EACH ROW`.
+  </Tab>
+  
+  <Tab title="Benefits">
+    - No manual timestamp management needed
+    - Consistent across all tables
+    - Automatic audit trail
+    - Prevents forgotten updates
+    - Single source of truth for last modification time
+  </Tab>
+</Tabs>
+
+---
+
+## Verification Queries
+
+After running migrations, verify the setup:
+
+<Tabs>
+  <Tab title="Check Tables">
+    ```sql
+    SELECT table_name, table_type
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+    ORDER BY table_name;
+    ```
+  </Tab>
+  
+  <Tab title="Check Constraints">
+    ```sql
+    SELECT 
+      conname as constraint_name,
+      conrelid::regclass as table_name,
+      contype as constraint_type
+    FROM pg_constraint
+    WHERE connamespace = 'public'::regnamespace
+    ORDER BY table_name, constraint_name;
+    ```
+  </Tab>
+  
+  <Tab title="Check Triggers">
+    ```sql
+    SELECT 
+      trigger_name,
+      event_object_table as table_name,
+      action_timing,
+      event_manipulation
+    FROM information_schema.triggers
+    WHERE trigger_schema = 'public'
+    ORDER BY table_name;
+    ```
+  </Tab>
+  
+  <Tab title="Check Seed Data">
+    ```sql
+    -- Count records
+    SELECT 'venues' as table_name, count(*) from venues
+    UNION ALL
+    SELECT 'categories', count(*) from categories
+    UNION ALL
+    SELECT 'schedules', count(*) from schedules;
+    
+    -- View seed data
+    SELECT * FROM venues;
+    SELECT * FROM categories ORDER BY sort_order;
+    SELECT * FROM schedules ORDER BY venue_id, weekday;
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  Expected counts after seed data:
+  - venues: 2
+  - categories: 7
+  - schedules: 42 (7 categories × 2 venues × 3 days average)
+</Note>

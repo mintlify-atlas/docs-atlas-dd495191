@@ -1,0 +1,144 @@
+---
+title: "Environment Variables"
+description: "Required environment variables and configuration for Toluca Altas Montañas"
+---
+
+## Overview
+
+Toluca Altas Montañas requires specific environment variables to connect to Supabase for authentication and database operations. These variables must be configured before running the application in any environment.
+
+Environment variables are stored in a `.env.local` file in the root directory for local development, and configured through your hosting platform's dashboard for production deployments.
+
+## Required Variables
+
+The application requires two essential environment variables to connect to your Supabase project:
+
+<ParamField path="NEXT_PUBLIC_SUPABASE_URL" type="string" required>
+  Your Supabase project URL. This is the API endpoint for your Supabase instance.
+  
+  **Example:** `https://xyzcompany.supabase.co`
+  
+  Find this in your Supabase project dashboard under **Settings → API → Project URL**.
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" type="string" required>
+  Your Supabase anonymous/public API key. This key is safe to use in the browser.
+  
+  **Alternative name:** `NEXT_PUBLIC_SUPABASE_ANON_KEY` (legacy format)
+  
+  Find this in your Supabase project dashboard under **Settings → API → Project API keys → anon public**.
+  
+  <Note>
+    The codebase uses `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as shown in `lib/supabase/server.ts:14` and `lib/supabase/client.ts:6`. However, `NEXT_PUBLIC_SUPABASE_ANON_KEY` is also supported for backwards compatibility.
+  </Note>
+</ParamField>
+
+## Configuration Example
+
+Create a `.env.local` file in the root of your project:
+
+```bash .env.local
+NEXT_PUBLIC_SUPABASE_URL=https://xyzcompany.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+<Note>
+  The `.env.local` file is automatically ignored by git and should never be committed to version control.
+</Note>
+
+### Alternative Format (Legacy)
+
+If you're using the older format mentioned in the README:
+
+```bash .env.local
+NEXT_PUBLIC_SUPABASE_URL=https://xyzcompany.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+## Environment-Specific Configuration
+
+### Local Development
+
+1. Copy the example from the README or create a new `.env.local` file
+2. Add your Supabase credentials
+3. Restart your development server (`npm run dev`)
+
+### Production
+
+For production deployments (Vercel, etc.):
+
+1. Add environment variables through your hosting platform's dashboard
+2. Use the exact same variable names
+3. Ensure variables are available at build time (Next.js needs `NEXT_PUBLIC_*` variables during build)
+
+See [Production Deployment](/deployment/production) for detailed instructions.
+
+## Security Best Practices
+
+<Warning>
+  **Never commit your `.env.local` file to version control.** It contains sensitive credentials that should remain private.
+</Warning>
+
+<Steps>
+  <Step title="Use the NEXT_PUBLIC_ prefix carefully">
+    Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Only use this prefix for public keys like the Supabase anon key.
+  </Step>
+  
+  <Step title="Keep your service role key secret">
+    If you need the Supabase service role key for admin operations, **never** prefix it with `NEXT_PUBLIC_`. Store it as a server-only environment variable.
+  </Step>
+  
+  <Step title="Rotate keys if compromised">
+    If you accidentally commit credentials, immediately rotate your API keys in the Supabase dashboard.
+  </Step>
+  
+  <Step title="Use separate projects for environments">
+    Consider using different Supabase projects for development, staging, and production to isolate data and credentials.
+  </Step>
+</Steps>
+
+## Verification
+
+To verify your environment variables are correctly configured:
+
+<Steps>
+  <Step title="Check the .env.local file exists">
+    Ensure `.env.local` is in your project root directory.
+  </Step>
+  
+  <Step title="Restart the development server">
+    Stop your dev server and run `npm run dev` again to load the new variables.
+  </Step>
+  
+  <Step title="Test the connection">
+    Navigate to your app and try to register a player or access the admin panel. Check the browser console for connection errors.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+**Error: "supabaseUrl is required"**
+- Ensure `NEXT_PUBLIC_SUPABASE_URL` is set in your `.env.local` file
+- Verify there are no typos in the variable name
+- Restart your development server
+
+**Error: "supabaseKey is required"**
+- Ensure `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` is set
+- Double-check you've copied the complete key from Supabase
+- Restart your development server
+
+**Changes not taking effect**
+- Environment variables are loaded at server startup
+- Always restart `npm run dev` after modifying `.env.local`
+- Clear your browser cache if issues persist
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Supabase Setup" icon="database" href="/deployment/supabase-setup">
+    Configure your Supabase project and database
+  </Card>
+  <Card title="Production Deployment" icon="rocket" href="/deployment/production">
+    Deploy your application to production
+  </Card>
+</CardGroup>

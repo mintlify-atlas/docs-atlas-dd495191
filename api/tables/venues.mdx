@@ -1,0 +1,113 @@
+---
+title: "Venues Table"
+description: "Sports venue locations and details"
+---
+
+## Overview
+
+The `venues` table stores information about sports venue locations where training sessions take place. Each venue has a unique combination of name and place to prevent duplicates.
+
+## Schema Definition
+
+<ResponseField name="id" type="uuid" required>
+  Primary key, automatically generated using `gen_random_uuid()`
+</ResponseField>
+
+<ResponseField name="name" type="text" required>
+  Name of the venue (e.g., "Río Blanco", "Jalapilla")
+</ResponseField>
+
+<ResponseField name="place" type="text" required>
+  Full location description of the venue (e.g., "Río Blanco, Veracruz - Estadio 7 de Enero")
+</ResponseField>
+
+<ResponseField name="created_at" type="timestamptz" required>
+  Timestamp when the venue was created, defaults to `now()`
+</ResponseField>
+
+<ResponseField name="updated_at" type="timestamptz" required>
+  Timestamp when the venue was last updated, automatically maintained by trigger
+</ResponseField>
+
+## Constraints
+
+### Unique Constraint
+```sql
+constraint venues_unique unique (name, place)
+```
+
+This ensures that the combination of `name` and `place` is unique, preventing duplicate venues.
+
+## Triggers
+
+The `venues_set_updated_at` trigger automatically updates the `updated_at` column before each update:
+
+```sql
+create trigger venues_set_updated_at
+before update on public.venues
+for each row execute function public.set_updated_at();
+```
+
+## TypeScript Interface
+
+```typescript
+interface Venue {
+  id: string;
+  name: string;
+  place: string;
+  created_at: string;
+  updated_at: string;
+}
+```
+
+## Usage Examples
+
+### Fetch All Venues
+
+```typescript
+const { data: venues, error } = await supabase
+  .from('venues')
+  .select('*')
+  .order('name');
+```
+
+### Create a New Venue
+
+```typescript
+const { data, error } = await supabase
+  .from('venues')
+  .insert({
+    name: 'Río Blanco',
+    place: 'Río Blanco, Veracruz - Estadio 7 de Enero'
+  })
+  .select()
+  .single();
+```
+
+### Update a Venue
+
+```typescript
+const { data, error } = await supabase
+  .from('venues')
+  .update({ place: 'Updated location' })
+  .eq('id', venueId)
+  .select()
+  .single();
+```
+
+<Note>
+  The `updated_at` field is automatically updated by the database trigger when you perform an update.
+</Note>
+
+### Delete a Venue
+
+```typescript
+const { error } = await supabase
+  .from('venues')
+  .delete()
+  .eq('id', venueId);
+```
+
+<Warning>
+  Deleting a venue will cascade delete all related schedules due to the `on delete cascade` constraint on the schedules table. Player registrations reference venues with `on delete restrict`, so you cannot delete a venue if there are player registrations associated with it.
+</Warning>

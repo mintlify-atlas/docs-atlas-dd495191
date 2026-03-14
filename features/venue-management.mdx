@@ -1,0 +1,462 @@
+---
+title: Venue Management
+description: CRUD operations for managing training venues with name and location information
+icon: map-pin
+---
+
+## Overview
+
+The Venue Management component (`components/admin/sedesAdmin.tsx`) provides a complete interface for creating, reading, updating, and deleting training venues (sedes) for Toluca Altas Montañas.
+
+<Note>
+  **Integrated Component**: This component is rendered within the Admin Dashboard when the "Sedes" tab is active.
+</Note>
+
+## Component Architecture
+
+```tsx
+export default function SedesAdmin({
+  panelClass,
+  softClass,
+  inputClass,
+}: {
+  panelClass: string;
+  softClass: string;
+  inputClass: string;
+})
+```
+
+<CardGroup cols={2}>
+  <Card title="Props" icon="sliders">
+    Receives styling classes from parent Dashboard component
+  </Card>
+  
+  <Card title="State Management" icon="database">
+    Local state with Supabase client integration
+  </Card>
+</CardGroup>
+
+## Venue Model
+
+Venues are stored in the `venues` table with the following structure:
+
+```typescript
+type Venue = {
+  id: string;           // UUID primary key
+  name: string;         // Venue name (e.g., "Río Blanco")
+  place: string | null; // Location details
+};
+```
+
+### Database Schema
+
+```sql
+create table public.venues (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  place text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint venues_unique unique (name, place)
+);
+```
+
+<Warning>
+  **Unique Constraint**: The combination of `name` and `place` must be unique to prevent duplicate venues.
+</Warning>
+
+## Component State
+
+```typescript
+const [loading, setLoading] = useState(true);
+const [busy, setBusy] = useState(false);
+const [error, setError] = useState<string | null>(null);
+const [venues, setVenues] = useState<Venue[]>([]);
+
+const [open, setOpen] = useState(false);
+const [editing, setEditing] = useState<Venue | null>(null);
+
+const [form, setForm] = useState({ name: "", place: "" });
+```
+
+## CRUD Operations
+
+### Read (Load Venues)
+
+<Tabs>
+  <Tab title="Load Function">
+    ```typescript
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      
+      const { data, error } = await supabase
+        .from("venues")
+        .select("id, name, place")
+        .order("name");
+      
+      if (error) {
+        setError(error.message);
+        setVenues([]);
+      } else {
+        setVenues((data ?? []) as Venue[]);
+      }
+      
+      setLoading(false);
+    };
+    ```
+  </Tab>
+  
+  <Tab title="Initial Load">
+    ```typescript
+    useEffect(() => {
+      load();
+    }, []);
+    ```
+    
+    Venues are loaded automatically when the component mounts.
+  </Tab>
+</Tabs>
+
+### Create (Add New Venue)
+
+<Accordion title="Create Implementation">
+  ```typescript
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ name: "", place: "" });
+    setOpen(true);
+  };
+
+  const save = async () => {
+    if (!form.name.trim())
+      return setError("El nombre de la sede es obligatorio.");
+    if (!form.place.trim())
+      return setError("La ubicación (place) es obligatoria.");
+
+    setBusy(true);
+    setError(null);
+
+    if (!editing) {
+      const { error } = await supabase.from("venues").insert({
+        name: form.name.trim(),
+        place: form.place.trim(),
+      });
+      
+      if (error) setError(error.message);
+      else {
+        setOpen(false);
+        await load();
+      }
+    }
+    // ... edit logic
+
+    setBusy(false);
+  };
+  ```
+</Accordion>
+
+### Update (Edit Venue)
+
+```typescript
+const openEdit = (v: Venue) => {
+  setEditing(v);
+  setForm({ name: v.name ?? "", place: v.place ?? "" });
+  setOpen(true);
+};
+
+const save = async () => {
+  // ... validation
+
+  if (editing) {
+    const { error } = await supabase
+      .from("venues")
+      .update({
+        name: form.name.trim(),
+        place: form.place.trim(),
+      })
+      .eq("id", editing.id);
+
+    if (error) setError(error.message);
+    else {
+      setOpen(false);
+      await load();
+    }
+  }
+  // ...
+};
+```
+
+### Delete (Remove Venue)
+
+```typescript
+const remove = async (v: Venue) => {
+  const ok = confirm(
+    "¿Eliminar esta sede? Si hay horarios ligados, se borrarán (on delete cascade)."
+  );
+  if (!ok) return;
+  
+  setBusy(true);
+  setError(null);
+  
+  const { error } = await supabase
+    .from("venues")
+    .delete()
+    .eq("id", v.id);
+  
+  if (error) setError(error.message);
+  else await load();
+  
+  setBusy(false);
+};
+```
+
+<Warning>
+  **Cascade Delete**: Deleting a venue will also delete all associated schedules due to the `ON DELETE CASCADE` constraint.
+</Warning>
+
+## User Interface
+
+### Header Section
+
+```tsx
+<div className={cn(panelClass, "p-6 sm:p-7 relative overflow-hidden")}>
+  <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(700px_220px_at_20%_0%,rgba(213,0,50,.22),transparent_55%)]" />
+  
+  <div className="relative flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+    <div>
+      <div className="inline-flex items-center gap-2 rounded-full border border-[#D50032]/30 bg-[#D50032]/15 px-4 py-1 text-[11px] font-extrabold tracking-widest">
+        ADMIN
+      </div>
+      <h1 className="mt-4 text-3xl sm:text-4xl font-extrabold tracking-tight">
+        Sedes <span className="text-[#FF2A4D]">del club</span>
+      </h1>
+      <p className="mt-2 text-sm text-white/65">
+        Agrega o edita sedes. (Borrar es opcional)
+      </p>
+    </div>
+
+    <div className="flex gap-2">
+      <button onClick={load} disabled={loading || busy}>
+        <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+        Refrescar
+      </button>
+
+      <button onClick={openCreate} disabled={loading || busy}>
+        <Plus size={16} />
+        Nueva sede
+      </button>
+    </div>
+  </div>
+</div>
+```
+
+### Venue List
+
+<Tabs>
+  <Tab title="Grid Layout">
+    Venues are displayed in a responsive 2-column grid:
+    
+    ```tsx
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {venues.map((v) => (
+        <div
+          key={v.id}
+          className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-2"
+        >
+          <div className="font-extrabold text-white">{v.name}</div>
+          <div className="text-sm text-white/60">{v.place ?? "—"}</div>
+
+          <div className="flex gap-2 pt-2">
+            <button onClick={() => openEdit(v)} disabled={busy}>
+              <Pencil size={16} />
+              Editar
+            </button>
+            <button onClick={() => remove(v)} disabled={busy}>
+              <Trash2 size={16} />
+              Eliminar
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+    ```
+  </Tab>
+  
+  <Tab title="Empty State">
+    ```tsx
+    {loading ? (
+      <div className="text-white/60">Cargando…</div>
+    ) : venues.length === 0 ? (
+      <div className="text-white/60">No hay sedes registradas.</div>
+    ) : (
+      // Venue grid
+    )}
+    ```
+  </Tab>
+</Tabs>
+
+### Modal Form
+
+The create/edit modal is a centered overlay:
+
+```tsx
+{open && (
+  <div className="fixed inset-0 z-50">
+    <div
+      className="absolute inset-0 bg-black/70"
+      onClick={() => setOpen(false)}
+    />
+    <div className="absolute left-1/2 top-1/2 w-[92vw] max-w-xl -translate-x-1/2 -translate-y-1/2">
+      <div className={cn(panelClass, "p-5")}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="font-extrabold text-lg">
+            {editing ? "Editar sede" : "Nueva sede"}
+          </div>
+          <button onClick={() => setOpen(false)}>
+            Cerrar
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <div className="text-xs text-white/60 font-extrabold uppercase tracking-[0.18em]">
+              Nombre
+            </div>
+            <input
+              value={form.name}
+              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+              className={cn(inputClass, "mt-2")}
+              placeholder="Ej. Río Blanco"
+            />
+          </div>
+
+          <div>
+            <div className="text-xs text-white/60 font-extrabold uppercase tracking-[0.18em]">
+              Ubicación (place)
+            </div>
+            <input
+              value={form.place}
+              onChange={(e) => setForm((p) => ({ ...p, place: e.target.value }))}
+              className={cn(inputClass, "mt-2")}
+              placeholder='Ej. "Río Blanco, Ver. - Estadio 7 de Enero"'
+            />
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <button
+              onClick={save}
+              disabled={busy}
+              className="flex-1 h-11 rounded-xl bg-[#D50032] hover:bg-[#B8002A] transition font-extrabold shadow-[0_14px_30px_rgba(213,0,50,.18)]"
+            >
+              {busy ? "Guardando…" : "Guardar"}
+            </button>
+            <button
+              onClick={() => setOpen(false)}
+              className="h-11 px-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 transition font-extrabold"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
+```
+
+## Form Validation
+
+<CardGroup cols={2}>
+  <Card title="Name" icon="text">
+    **Required**: Must not be empty after trimming
+  </Card>
+  
+  <Card title="Place" icon="map-pin">
+    **Required**: Location details must be provided
+  </Card>
+</CardGroup>
+
+### Validation Logic
+
+```typescript
+if (!form.name.trim())
+  return setError("El nombre de la sede es obligatorio.");
+if (!form.place.trim())
+  return setError("La ubicación (place) es obligatoria.");
+```
+
+## Example Venues
+
+The system comes with two pre-configured venues:
+
+| Name | Place |
+|------|-------|
+| Río Blanco | Río Blanco, Veracruz - Estadio 7 de Enero |
+| Jalapilla | Jalapilla, Veracruz - Campo Jalapilla |
+
+## Database Relationships
+
+Venues are referenced by:
+
+<Tabs>
+  <Tab title="Player Registrations">
+    ```sql
+    player_registrations.venue_id → venues.id (ON DELETE RESTRICT)
+    ```
+    
+    Players are assigned to a venue during registration. Venues with existing registrations **cannot be deleted** due to the `RESTRICT` constraint.
+  </Tab>
+  
+  <Tab title="Schedules">
+    ```sql
+    schedules.venue_id → venues.id (ON DELETE CASCADE)
+    ```
+    
+    Training schedules are linked to venues. When a venue is deleted, all associated schedules are **automatically deleted**.
+  </Tab>
+</Tabs>
+
+## Error Handling
+
+<Accordion title="Error Display">
+  ```tsx
+  {error ? (
+    <div className="rounded-xl border border-[#D50032]/25 bg-[#D50032]/10 p-4 text-sm text-[#FFD1DA]">
+      <b className="mr-2">⚠</b>
+      {error}
+    </div>
+  ) : null}
+  ```
+  
+  Common errors:
+  - **Unique constraint violation**: Duplicate name/place combination
+  - **Delete restriction**: Venue has existing registrations
+  - **Network errors**: Supabase connection issues
+</Accordion>
+
+## Supabase Client
+
+```typescript
+const supabase = useMemo(() => createClient(), []);
+```
+
+<Note>
+  The Supabase client is memoized to prevent recreation on every render.
+</Note>
+
+## Related Pages
+
+<CardGroup cols={3}>
+  <Card title="Admin Dashboard" icon="layout-dashboard" href="/features/admin-dashboard">
+    Main admin interface
+  </Card>
+  
+  <Card title="Schedule Management" icon="calendar" href="/features/schedule-management">
+    Configure schedules per venue
+  </Card>
+  
+  <Card title="Player Registration" icon="user-plus" href="/features/player-registration">
+    Registration form with venue selection
+  </Card>
+</CardGroup>

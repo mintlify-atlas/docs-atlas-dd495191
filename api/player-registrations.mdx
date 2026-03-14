@@ -1,0 +1,329 @@
+---
+title: 'Player Registrations API'
+description: 'API endpoint for creating player registrations in the Toluca Altas Montañas system'
+---
+
+## Overview
+
+The Player Registrations API allows you to create new player registrations for tournaments and events. This endpoint stores player information including personal details, contact information, and venue/category assignments.
+
+**Endpoint:** `POST /api/player-registrations`
+
+**Authentication:** This endpoint uses server-side Supabase authentication with service role key.
+
+## Request
+
+### Request Body Parameters
+
+<ParamField path="full_name" type="string" required>
+  The full name of the player being registered.
+</ParamField>
+
+<ParamField path="birth_date" type="string" required>
+  The player's birth date. Should be provided in ISO 8601 format (YYYY-MM-DD).
+</ParamField>
+
+<ParamField path="phone" type="string" required>
+  The player's contact phone number.
+</ParamField>
+
+<ParamField path="venue_id" type="string | number" required>
+  The ID of the venue where the player will compete. Must reference a valid venue in the system.
+</ParamField>
+
+<ParamField path="category_id" type="string | number" required>
+  The ID of the category the player will compete in. Must reference a valid category in the system.
+</ParamField>
+
+### Request Examples
+
+<CodeGroup>
+```typescript TypeScript
+interface PlayerRegistration {
+  full_name: string;
+  birth_date: string;
+  phone: string;
+  venue_id: number;
+  category_id: number;
+}
+
+const registerPlayer = async (data: PlayerRegistration) => {
+  const response = await fetch('/api/player-registrations', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error);
+  }
+
+  return await response.json();
+};
+
+// Usage
+const result = await registerPlayer({
+  full_name: "Juan Pérez García",
+  birth_date: "2005-03-15",
+  phone: "+52 722 123 4567",
+  venue_id: 1,
+  category_id: 2,
+});
+```
+
+```javascript JavaScript
+const registerPlayer = async (data) => {
+  const response = await fetch('/api/player-registrations', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error);
+  }
+
+  return await response.json();
+};
+
+// Usage
+const result = await registerPlayer({
+  full_name: "Juan Pérez García",
+  birth_date: "2005-03-15",
+  phone: "+52 722 123 4567",
+  venue_id: 1,
+  category_id: 2,
+});
+```
+
+```bash cURL
+curl -X POST https://your-domain.com/api/player-registrations \
+  -H "Content-Type: application/json" \
+  -d '{
+    "full_name": "Juan Pérez García",
+    "birth_date": "2005-03-15",
+    "phone": "+52 722 123 4567",
+    "venue_id": 1,
+    "category_id": 2
+  }'
+```
+
+```json Request Body
+{
+  "full_name": "Juan Pérez García",
+  "birth_date": "2005-03-15",
+  "phone": "+52 722 123 4567",
+  "venue_id": 1,
+  "category_id": 2
+}
+```
+</CodeGroup>
+
+## Response
+
+### Success Response (200)
+
+<ResponseField name="ok" type="boolean">
+  Indicates successful registration of the player. Returns `true` when the player is successfully registered.
+</ResponseField>
+
+#### Example Success Response
+
+```json
+{
+  "ok": true
+}
+```
+
+### Error Responses
+
+<Expandable title="400 Bad Request - Missing Required Fields">
+  Returned when one or more required fields are missing from the request body.
+
+  <ResponseField name="error" type="string">
+    Error message: "Datos incompletos" (Incomplete data)
+  </ResponseField>
+
+  ```json
+  {
+    "error": "Datos incompletos"
+  }
+  ```
+</Expandable>
+
+<Expandable title="400 Bad Request - Database Error">
+  Returned when there's an error inserting the data into the database (e.g., invalid foreign key references).
+
+  <ResponseField name="error" type="string">
+    Detailed error message from Supabase describing the database error.
+  </ResponseField>
+
+  ```json
+  {
+    "error": "insert or update on table \"player_registrations\" violates foreign key constraint"
+  }
+  ```
+</Expandable>
+
+<Expandable title="500 Internal Server Error - Server Configuration">
+  Returned when required server environment variables are not configured.
+
+  <ResponseField name="error" type="string">
+    Error message: "Faltan variables del servidor (URL o SERVICE_ROLE_KEY)" (Missing server variables)
+  </ResponseField>
+
+  ```json
+  {
+    "error": "Faltan variables del servidor (URL o SERVICE_ROLE_KEY)"
+  }
+  ```
+</Expandable>
+
+<Expandable title="500 Internal Server Error - General Error">
+  Returned when an unexpected error occurs during processing.
+
+  <ResponseField name="error" type="string">
+    Error message describing the exception that occurred.
+  </ResponseField>
+
+  ```json
+  {
+    "error": "Unexpected error message"
+  }
+  ```
+</Expandable>
+
+## Status Codes
+
+| Status Code | Description |
+|------------|-------------|
+| `200` | Player registration created successfully |
+| `400` | Bad request - missing required fields or database constraint violation |
+| `500` | Internal server error - configuration issue or unexpected error |
+
+## Error Handling
+
+The endpoint implements comprehensive error handling:
+
+1. **Validation Errors**: All five fields (`full_name`, `birth_date`, `phone`, `venue_id`, `category_id`) are required. Missing any field will result in a 400 error.
+
+2. **Database Constraints**: The `venue_id` and `category_id` must reference existing records in their respective tables. Invalid references will trigger a database error.
+
+3. **Server Configuration**: The endpoint requires `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables to be properly configured.
+
+## Usage Notes
+
+<Info>
+  **Date Format**: The `birth_date` field should be provided in ISO 8601 format (YYYY-MM-DD) for consistency with database storage.
+</Info>
+
+<Warning>
+  **Foreign Key References**: Ensure that the `venue_id` and `category_id` values correspond to existing records in the venues and categories tables before making the request.
+</Warning>
+
+<Tip>
+  **Phone Format**: While the API accepts any string format for phone numbers, it's recommended to use international format (e.g., +52 722 123 4567) for consistency.
+</Tip>
+
+## Best Practices
+
+1. **Validate Input Client-Side**: Validate all required fields on the client before making the API request to reduce unnecessary network calls.
+
+2. **Handle Errors Gracefully**: Implement proper error handling to display user-friendly messages based on the error response.
+
+3. **Date Validation**: Ensure birth dates are valid and in the correct format before submission.
+
+4. **Reference Validation**: Verify that venue and category IDs exist before attempting registration.
+
+## Example Implementation
+
+Here's a complete example with error handling:
+
+```typescript
+interface PlayerRegistration {
+  full_name: string;
+  birth_date: string;
+  phone: string;
+  venue_id: number;
+  category_id: number;
+}
+
+interface RegistrationResponse {
+  ok?: boolean;
+  error?: string;
+}
+
+const createPlayerRegistration = async (
+  data: PlayerRegistration
+): Promise<RegistrationResponse> => {
+  try {
+    const response = await fetch('/api/player-registrations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(data),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Registration failed');
+    }
+
+    return result;
+  } catch (error) {
+    console.error('Player registration error:', error);
+    throw error;
+  }
+};
+
+// Usage with validation
+const submitRegistration = async () => {
+  try {
+    const registration: PlayerRegistration = {
+      full_name: "María González López",
+      birth_date: "2006-08-22",
+      phone: "+52 722 987 6543",
+      venue_id: 1,
+      category_id: 3,
+    };
+
+    // Validate required fields
+    if (!registration.full_name || !registration.birth_date || 
+        !registration.phone || !registration.venue_id || 
+        !registration.category_id) {
+      throw new Error('All fields are required');
+    }
+
+    const result = await createPlayerRegistration(registration);
+    
+    if (result.ok) {
+      console.log('Player registered successfully!');
+    }
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error('Registration failed:', error.message);
+      // Display user-friendly error message
+    }
+  }
+};
+```
+
+## Database Schema Reference
+
+The endpoint inserts data into the `player_registrations` table with the following structure:
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `full_name` | string | NOT NULL |
+| `birth_date` | string/date | NOT NULL |
+| `phone` | string | NOT NULL |
+| `venue_id` | number | NOT NULL, FOREIGN KEY |
+| `category_id` | number | NOT NULL, FOREIGN KEY |

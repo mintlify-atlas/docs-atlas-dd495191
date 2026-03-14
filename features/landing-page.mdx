@@ -1,0 +1,288 @@
+---
+title: Landing Page
+description: Public-facing landing page with hero section, about section, training schedules, and player registration form
+icon: home
+---
+
+## Overview
+
+The landing page (`app/page.tsx`) is the public entry point for Toluca Altas Montañas. It showcases the academy's identity, displays training schedules by category and venue, and allows prospective players to register.
+
+## Page Structure
+
+The landing page is composed of five main sections:
+
+```tsx app/page.tsx
+import Hero from "@/components/hero";
+import Footer from "@/components/footer";
+import TrainingSection from "@/components/training-section.client";
+import AboutSection from "@/components/about-section";
+import PlayerRegistrationForm from "@/components/player-registration-form";
+import { Suspense } from "react";
+
+export default function Home() {
+  return (
+    <main className="min-h-screen flex flex-col">
+      <Hero />
+      <AboutSection />
+      <Suspense fallback={<LoadingState />}>
+        <TrainingSection />
+      </Suspense>
+      <PlayerRegistrationForm />
+      <Footer />
+    </main>
+  );
+}
+```
+
+## Hero Section
+
+The hero section displays a full-screen image with overlay content featuring the club logo, branding, and call-to-action buttons.
+
+<Accordion title="Hero Component Details">
+  ### Key Features
+  
+  - **Full viewport height** with minimum 700px
+  - Background image: `/img/toluca-campeon.jpg`
+  - Multiple overlay layers for depth and branding
+  - Responsive grid layout (mobile: stacked, desktop: logo + content)
+  - Three action buttons: Contact, About, Admin
+  
+  ### Visual Elements
+  
+  <CardGroup cols={2}>
+    <Card title="Logo Display" icon="image">
+      - Toluca logo (220x220px on desktop)
+      - Red glow shadow effect
+      - Responsive sizing (28-56 width on mobile/desktop)
+    </Card>
+    
+    <Card title="Branding" icon="tag">
+      - Academy/Filial badge
+      - "Toluca Altas Montañas" heading
+      - Mission statement paragraph
+      - Feature highlights
+    </Card>
+  </CardGroup>
+  
+  ### Code Example
+  
+  ```tsx components/hero.tsx
+  export default function Hero() {
+    return (
+      <section className="relative w-full overflow-hidden">
+        <div className="relative h-screen min-h-[700px] w-full">
+          {/* Background Image */}
+          <Image
+            src="/img/toluca-campeon.jpg"
+            alt="Toluca Altas Montañas"
+            fill
+            priority
+            quality={95}
+            sizes="100vw"
+            className="object-cover"
+          />
+          
+          {/* Overlays */}
+          <div className="absolute inset-0 bg-black/25" />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-transparent" />
+          <div className="absolute inset-0 bg-[radial-gradient(900px_500px_at_20%_30%,rgba(213,0,50,.35),transparent_60%)]" />
+          
+          {/* Content */}
+          <div className="relative z-10 h-full w-full">
+            {/* Hero card content */}
+          </div>
+        </div>
+      </section>
+    );
+  }
+  ```
+</Accordion>
+
+## About Section
+
+Displays the academy's mission, vision, values, and background in a premium card-based layout.
+
+<Tabs>
+  <Tab title="Content">
+    The About section presents:
+    
+    - **Mission**: Formation of players with discipline, values, and competitive mindset
+    - **Vision**: Become a reference academy in the region
+    - **Values**: Discipline, Respect, Teamwork, Commitment, Humility, Identity
+    - **Background**: History and objectives of the academy
+    
+    All content is displayed in glass-morphism cards with the Toluca logo as a watermark.
+  </Tab>
+  
+  <Tab title="Design">
+    ### Visual Design
+    
+    - Red gradient background with multiple layers
+    - Large watermark logo (900x900px at 8% opacity)
+    - Glass cards with backdrop blur
+    - Responsive 2-column grid on desktop
+    
+    ### Color Scheme
+    
+    ```css
+    Background: linear-gradient(180deg, #7A0018 0%, #B00022 35%, #D50032 70%, #7A0018 100%)
+    Overlays: Radial gradients for depth
+    Cards: border-white/20 bg-black/30 backdrop-blur-xl
+    ```
+  </Tab>
+  
+  <Tab title="Code">
+    ```tsx components/about-section.tsx
+    function GlassCard({
+      title,
+      accent,
+      children,
+    }: {
+      title: string;
+      accent: "red" | "white";
+      children: React.ReactNode;
+    }) {
+      return (
+        <div className="rounded-3xl border border-white/20 bg-black/30 backdrop-blur-xl shadow-[0_30px_90px_rgba(0,0,0,.28)] overflow-hidden">
+          <div className="p-7 sm:p-8">
+            <h4 className="text-xl sm:text-2xl font-extrabold text-white">
+              {title}
+            </h4>
+            <p className="mt-3 text-white/80 leading-relaxed">{children}</p>
+          </div>
+        </div>
+      );
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Training Section
+
+Server-side rendered component that fetches and displays training schedules from Supabase, organized by category and venue.
+
+<Note>
+  **Server Component**: This section uses `createClient` from Supabase with `auth: { persistSession: false }` for server-side data fetching.
+</Note>
+
+### Data Fetching
+
+The component fetches three datasets in parallel:
+
+```tsx components/training-section.client.tsx
+const [venues, categories, schedules] = await Promise.all([
+  supabase.from("venues").select("id, name, place").order("name"),
+  supabase
+    .from("categories")
+    .select("id, name, year_from, year_to, sort_order")
+    .order("sort_order", { ascending: true }),
+  supabase
+    .from("schedules")
+    .select("id, venue_id, category_id, weekday, start_time, end_time, note")
+    .order("weekday", { ascending: true })
+    .order("start_time", { ascending: true }),
+]);
+```
+
+### Category Cards
+
+Each category is displayed in a card with:
+
+<CardGroup cols={3}>
+  <Card title="Background" icon="image">
+    Category-specific images from `/img/categories/`
+  </Card>
+  
+  <Card title="Header" icon="heading">
+    Category name, year range (e.g., "2020 / 2021")
+  </Card>
+  
+  <Card title="Schedules" icon="clock">
+    Grouped by venue with weekday and time ranges
+  </Card>
+</CardGroup>
+
+### Time Formatting
+
+```typescript
+function fmtTimeTo12h(t: string) {
+  const [hh, mm] = t.split(":");
+  const h = Number(hh);
+  const h12 = ((h + 11) % 12) + 1;
+  const suffix = h >= 12 ? "pm" : "am";
+  return `${h12}:${mm} ${suffix}`;
+}
+
+function fmtRange(start: string, end: string) {
+  return `${fmtTimeTo12h(start)} a ${fmtTimeTo12h(end)}`;
+}
+```
+
+<Accordion title="Weekday Mapping">
+  ```typescript
+  const weekdayEs: Record<number, string> = {
+    1: "Lunes",
+    2: "Martes",
+    3: "Miércoles",
+    4: "Jueves",
+    5: "Viernes",
+    6: "Sábado",
+    7: "Domingo",
+  };
+  ```
+</Accordion>
+
+## Player Registration Form
+
+Client-side form component that allows visitors to register for the academy. See [Player Registration](/features/player-registration) for detailed documentation.
+
+## Layout and Styling
+
+### Responsive Design
+
+- **Mobile-first approach** with responsive breakpoints
+- Flexbox and CSS Grid for layouts
+- Tailwind CSS utility classes
+- Custom glass-morphism effects
+
+### Spacing and Typography
+
+```css
+Section Padding: py-20 sm:py-24
+Max Width: max-w-7xl
+Padding X: px-4 sm:px-6 md:px-10
+Headings: text-3xl sm:text-4xl md:text-5xl
+```
+
+## Performance Optimizations
+
+<CardGroup cols={2}>
+  <Card title="Image Optimization" icon="image">
+    - Next.js Image component with `priority` for hero
+    - Optimized quality settings (85-95)
+    - Responsive `sizes` attribute
+  </Card>
+  
+  <Card title="Suspense Boundaries" icon="loader">
+    - TrainingSection wrapped in Suspense
+    - Custom loading skeleton
+    - Prevents blocking render
+  </Card>
+</CardGroup>
+
+## Related Pages
+
+<CardGroup cols={3}>
+  <Card title="Player Registration" icon="user-plus" href="/features/player-registration">
+    Form implementation and validation
+  </Card>
+  
+  <Card title="Admin Dashboard" icon="layout-dashboard" href="/features/admin-dashboard">
+    View and manage registrations
+  </Card>
+  
+  <Card title="Schedule Management" icon="calendar" href="/features/schedule-management">
+    Configure training schedules
+  </Card>
+</CardGroup>
