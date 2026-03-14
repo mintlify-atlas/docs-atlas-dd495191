@@ -1,0 +1,91 @@
+{
+  "projectType": "saas",
+  "projectName": "Toluca Altas Montañas",
+  "projectDescription": "Sports club management platform with public registration landing page and administrative panel for managing players, venues, schedules, and categories.",
+  "theme": "almond",
+  "primaryColor": "#d24752",
+  "lightColor": "#14324d",
+  "darkColor": "#e6dadd",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "setup"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/landing-page",
+              "features/player-registration",
+              "features/admin-dashboard",
+              "features/venue-management",
+              "features/schedule-management",
+              "features/category-management"
+            ]
+          },
+          {
+            "group": "Database",
+            "pages": [
+              "database/schema",
+              "database/migrations",
+              "database/relationships"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/environment-variables",
+              "deployment/supabase-setup",
+              "deployment/production"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/player-registrations"
+            ]
+          },
+          {
+            "group": "Database Tables",
+            "pages": [
+              "api/tables/venues",
+              "api/tables/categories",
+              "api/tables/schedules",
+              "api/tables/player-registrations"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Public landing page for player registration",
+    "Admin dashboard with authentication",
+    "Player registration management with search and filters",
+    "Venue CRUD operations",
+    "Schedule management by venue and category",
+    "Category management with year ranges",
+    "CSV export of registrations",
+    "Real-time KPI dashboard"
+  ],
+  "publicApiSurface": [
+    "/api/player-registrations",
+    "Dashboard component",
+    "PlayerRegistrationForm component",
+    "HorariosAdmin component",
+    "SedesAdmin component",
+    "Supabase client utilities"
+  ]
+}
